@@ -1,5 +1,22 @@
 # Changelog
 
+## [6.1.2] — 2026-12-29
+
+### Performance
+
+- **Saving records that share an indexed value**: `Save`, `Update`, `UpdateField`, and
+  `ReIndex` look up the record's own entry in an `index` field instead of reading the IDs
+  of every record with the same value. The cost of that check no longer grows with the
+  number of records sharing the value.
+
+### Fixed
+
+- **Stale index entry when a value contains `__`**: changing an indexed value from, for
+  example, `a__b` to `a` left the record indexed under `a__b`. Saving an affected record
+  again, or running `ReIndex`, repairs its entry.
+- **Panic on an empty, non-nil `[]byte` in an `index` field**: saving it now returns
+  `index.ErrNilParam`, as `unique` fields already do.
+
 ## [6.1.1] — 2026-09-06
 
 ### Dependencies
