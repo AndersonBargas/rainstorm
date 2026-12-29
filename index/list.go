@@ -86,14 +86,9 @@ func (idx *ListIndex) Add(ctx context.Context, newValue []byte, targetID []byte)
 		if err := checkContext(ctx); err != nil {
 			return wrapError("index add", err)
 		}
-
-		key = key[:0]
 	}
 
-	key = append(key, newValue...)
-	key = append(key, '_')
-	key = append(key, '_')
-	key = append(key, targetID...)
+	key = internal.ListIndexKey(newValue, targetID)
 
 	err = idx.IDs.Add(ctx, targetID, key)
 	if err != nil {

@@ -119,3 +119,11 @@ func (c *PrefixCursor) Next() ([]byte, []byte) {
 func (c *PrefixCursor) Continue(val []byte) bool {
 	return val != nil && bytes.HasPrefix(val, c.Prefix)
 }
+
+// ListIndexKey builds the key under which a list index stores id for value.
+func ListIndexKey(value, id []byte) []byte {
+	key := make([]byte, 0, len(value)+len("__")+len(id))
+	key = append(key, value...)
+	key = append(key, "__"...)
+	return append(key, id...)
+}

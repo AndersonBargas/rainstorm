@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"github.com/AndersonBargas/rainstorm/v6/index"
+	"github.com/AndersonBargas/rainstorm/v6/internal"
 	"github.com/AndersonBargas/rainstorm/v6/q"
 	bolt "go.etcd.io/bbolt"
 )
@@ -328,22 +329,12 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 			return err
 		}
 
-		var found bool
-		idsSaved, err := idx.All(ctx, value, nil)
+		found, err := isIndexed(ctx, idx, value, id)
 		if err != nil {
 			return err
 		}
 		if err := checkContext(ctx); err != nil {
 			return err
-		}
-		for _, idSaved := range idsSaved {
-			if err := checkContext(ctx); err != nil {
-				return err
-			}
-			if bytes.Equal(idSaved, id) {
-				found = true
-				break
-			}
 		}
 
 		if found {
@@ -387,6 +378,22 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 		return err
 	}
 	return checkContext(ctx)
+}
+
+// isIndexed reports whether idx already associates value with id.
+func isIndexed(ctx context.Context, idx index.Index, value []byte, id []byte) (bool, error) {
+	// A list index can hold many IDs for the same value: look the pair up by its
+	// key instead of reading them all. Distinct pairs can build the same key when
+	// they contain the separator, so the stored ID must match too.
+	if list, ok := idx.(*index.ListIndex); ok {
+		return bytes.Equal(list.IndexBucket.Get(internal.ListIndexKey(value, id)), id), nil
+	}
+
+	saved, err := idx.Get(ctx, value)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(saved, id), nil
 }
 
 // Update a structure
