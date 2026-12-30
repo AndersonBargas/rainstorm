@@ -98,9 +98,6 @@ type Options struct {
 	// Path of the database file
 	path string
 
-	// How many changes of each bucket are known by key
-	keepChanges int
-
 	// Bolt is still easily accessible
 	bolt *bolt.DB
 

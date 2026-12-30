@@ -46,11 +46,7 @@ func Open(ctx context.Context, path string, rainstormOptions ...OpenOption) (*DB
 	}
 
 	s := DB{
-		bolt:    opts.bolt,
-		changes: changeLog{keep: opts.keepChanges},
-	}
-	if s.changes.keep == 0 {
-		s.changes.keep = defaultChangesKept
+		bolt: opts.bolt,
 	}
 
 	n := node{
@@ -112,9 +108,6 @@ type DB struct {
 	// boltOwned records whether Rainstorm opened Bolt itself (true) or whether
 	// it was provided via UseDB (false).
 	boltOwned bool
-
-	// changes knows which keys changed lately (see Follower).
-	changes changeLog
 }
 
 // NativeDB returns the underlying bbolt database.
