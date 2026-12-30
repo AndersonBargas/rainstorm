@@ -111,6 +111,9 @@ type DB struct {
 	// bolt is the underlying bbolt database.
 	bolt *bolt.DB
 
+	// together has the writes that wait for a commit (see WriteTogether).
+	together together
+
 	// boltOwned records whether Rainstorm opened Bolt itself (true) or whether
 	// it was provided via UseDB (false).
 	boltOwned bool

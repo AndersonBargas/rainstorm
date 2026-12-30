@@ -22,6 +22,7 @@ Rainstorm is a simple and powerful toolkit for [BoltDB](https://github.com/etcd-
   - [Delete](#delete)
   - [Count, Init, Drop, ReIndex](#count-init-drop-reindex)
 - [Managed transactions](#managed-transactions)
+  - [Writing together](#writing-together)
   - [Attaching to a caller-owned transaction](#attaching-to-a-caller-owned-transaction)
 - [Nodes and nested buckets](#nodes-and-nested-buckets)
 - [Key/value store](#keyvalue-store)
@@ -439,6 +440,22 @@ err := db.WriteTransaction(ctx, func(tx rainstorm.Node) error {
 - If the callback cancels the context and also returns an error, the callback error remains primary.
 - After a successful commit, cancellation is not retroactively applied.
 - Panics propagate unchanged after bbolt unwinds the transaction.
+
+### Writing together
+
+Each commit waits for the disk, and commits wait for each other. When many goroutines make
+small writes, such as one line of a log for each request, let them share commits:
+
+```go
+err := db.WriteTogether(ctx, func(tx rainstorm.Node) error {
+	return tx.Save(ctx, &entry)
+})
+```
+
+It returns when the write is committed, and a write that comes alone does not wait. When one
+fails, the others are not affected: each is run again on its own. So the function may run more
+than once, and must only write to the node. `NativeWriteTogether` gives the bbolt transaction
+instead, for programs that also have buckets of their own.
 
 ### Attaching to a caller-owned transaction
 
