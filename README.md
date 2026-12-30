@@ -696,7 +696,7 @@ db, err := rainstorm.Open(ctx, "my.db", rainstorm.Codec(aesCodec), rainstorm.Enc
   the memory: about 130 bytes for each record and indexed field, more when the values are long.
 - **Record IDs are never encrypted**, nor are bucket names or the keys of the key/value store.
 - **A database that already has records** needs nothing. The first write of each type makes its
-  encrypted indexes and removes the readable ones. Until then a search reads the records. bbolt
+  encrypted indexes and removes the readable ones. Until then the first search reads the records. bbolt
   leaves old pages in the file, so copy it with `CompactTo` and delete the old one. To turn the
   option off, call `ReIndex` for each type.
 - Only one `DB` may have the file open for writing, also through `UseDB`.

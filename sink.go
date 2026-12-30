@@ -607,6 +607,8 @@ func (d *deleteSink) delete(ctx context.Context, i *item) error {
 		return err
 	}
 
+	d.node.writing(i.bucket.Tx(), d.node.resolveBucketName(d))
+
 	info, err := extract(&d.ref)
 	if err != nil {
 		return err

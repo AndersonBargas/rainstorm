@@ -260,6 +260,8 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 		return err
 	}
 
+	n.writing(tx, cfg.Name)
+
 	// save node configuration in the bucket
 	meta, err := newMeta(bucket, n)
 	if err != nil {
@@ -617,6 +619,7 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 	if bucket == nil {
 		return ErrNotFound
 	}
+	n.writing(tx, cfg.Name)
 
 	for fieldName, fieldCfg := range cfg.Fields {
 		if err := checkContext(ctx); err != nil {

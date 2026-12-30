@@ -139,7 +139,7 @@ func TestSealedIndexesAnswerAsReadableOnes(t *testing.T) {
 				same("before the first write", plain, private)
 			}
 			if r.IntN(15) == 0 {
-				private.sealed = newSealedColumns() // as when it is opened again
+				private.sealed, private.unsealed = newSealedColumns(), unsealedValues{} // as when it is opened again
 			}
 			txa, txb := begin(plain, true), begin(private, true)
 			a, b := attached(plain, txa), attached(private, txb)
@@ -370,6 +370,17 @@ func TestTurningEncryptIndexesOnAndOff(t *testing.T) {
 		}
 	}
 	look("before the first write", "n")
+	if err := db.WriteTransaction(ctx, func(n Node) error {
+		if err := n.Save(ctx, &sealedRecord{ID: 3, Group: "g", Name: "undone"}); err != nil {
+			t.Error(err)
+		}
+		return context.Canceled
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		look("after an undone write", "n")
+	}
 	if err := db.Save(ctx, &sealedRecord{ID: 2, Group: "g", Name: "n"}); !errors.Is(err, ErrAlreadyExists) {
 		t.Errorf("a value that the old records have: %v", err)
 	}
@@ -444,6 +455,22 @@ func BenchmarkIndexSave(b *testing.B) {
 			}
 		}
 	})
+}
+
+// A type that nobody writes to since the option was turned on.
+func BenchmarkIndexFindUnsealed(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "b.db")
+	db := openSealed(b, path)
+	fill(b, db)
+	if err := db.Close(); err != nil {
+		b.Fatal(err)
+	}
+	db = openSealed(b, path, EncryptIndexes())
+	for b.Loop() {
+		if err := db.One(context.Background(), "Name", "n77", &sealedRecord{}); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 func BenchmarkIndexFind(b *testing.B) {
