@@ -46,7 +46,9 @@ func Open(ctx context.Context, path string, rainstormOptions ...OpenOption) (*DB
 	}
 
 	s := DB{
-		bolt: opts.bolt,
+		bolt:           opts.bolt,
+		encryptIndexes: opts.encryptIndexes,
+		sealed:         newSealedColumns(),
 	}
 
 	n := node{
@@ -65,6 +67,10 @@ func Open(ctx context.Context, path string, rainstormOptions ...OpenOption) (*DB
 
 	if opts.boltOptions == nil {
 		opts.boltOptions = &bolt.Options{Timeout: 1 * time.Second}
+	}
+
+	if _, ok := n.codec.(codec.Sealer); opts.encryptIndexes && !ok {
+		return nil, wrapError("open", ErrSealerNeeded)
 	}
 
 	s.Node = &n
@@ -108,6 +114,11 @@ type DB struct {
 	// boltOwned records whether Rainstorm opened Bolt itself (true) or whether
 	// it was provided via UseDB (false).
 	boltOwned bool
+
+	// encryptIndexes records whether the indexes are encrypted, and sealed has
+	// them in memory.
+	encryptIndexes bool
+	sealed         *sealedColumns
 }
 
 // NativeDB returns the underlying bbolt database.

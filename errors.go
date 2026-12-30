@@ -54,6 +54,14 @@ var (
 	// ErrDifferentCodec is returned when using a codec different than the first codec used with the bucket.
 	ErrDifferentCodec = errors.New("the selected codec is incompatible with this bucket")
 
+	// ErrSealerNeeded is returned when EncryptIndexes is used with a codec that does
+	// not encrypt.
+	ErrSealerNeeded = errors.New("encrypted indexes need a codec that is a codec.Sealer")
+
+	// ErrReIndexNeeded is returned with EncryptIndexes when a type has records from
+	// before the option, or from before one of its indexes. Call ReIndex with it.
+	ErrReIndexNeeded = errors.New("the records have no encrypted index yet: reindex this type")
+
 	// ErrTxFromDifferentDB is returned when Attach receives a bbolt transaction
 	// that belongs to a different database.
 	ErrTxFromDifferentDB = errors.New("transaction belongs to a different database")

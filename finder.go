@@ -134,7 +134,7 @@ func (n *node) one(ctx context.Context, tx *bolt.Tx, bucketName, fieldName strin
 
 	var id []byte
 	if !skipIndex {
-		idx, err := getIndex(bucket, cfg.Fields[fieldName].Index, fieldName)
+		idx, err := n.index(bucket, bucketName, cfg.Fields[fieldName].Index, fieldName)
 		if err != nil {
 			if errors.Is(err, index.ErrNotFound) {
 				return ErrNotFound
@@ -270,7 +270,7 @@ func (n *node) find(ctx context.Context, tx *bolt.Tx, bucketName, fieldName stri
 		return err
 	}
 
-	idx, err := getIndex(bucket, cfg.Fields[fieldName].Index, fieldName)
+	idx, err := n.index(bucket, bucketName, cfg.Fields[fieldName].Index, fieldName)
 	if err != nil {
 		return err
 	}
@@ -394,7 +394,7 @@ func (n *node) allByIndex(ctx context.Context, tx *bolt.Tx, fieldName string, cf
 		return err
 	}
 
-	idx, err := getIndex(bucket, fieldCfg.Index, fieldName)
+	idx, err := n.index(bucket, cfg.Name, fieldCfg.Index, fieldName)
 	if err != nil {
 		return err
 	}
@@ -576,7 +576,7 @@ func (n *node) rnge(ctx context.Context, tx *bolt.Tx, bucketName, fieldName stri
 		return err
 	}
 
-	idx, err := getIndex(bucket, cfg.Fields[fieldName].Index, fieldName)
+	idx, err := n.index(bucket, bucketName, cfg.Fields[fieldName].Index, fieldName)
 	if err != nil {
 		return err
 	}
@@ -710,7 +710,7 @@ func (n *node) prefix(ctx context.Context, tx *bolt.Tx, bucketName, fieldName st
 		return err
 	}
 
-	idx, err := getIndex(bucket, cfg.Fields[fieldName].Index, fieldName)
+	idx, err := n.index(bucket, bucketName, cfg.Fields[fieldName].Index, fieldName)
 	if err != nil {
 		return err
 	}

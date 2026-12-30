@@ -87,12 +87,8 @@ func (n *node) init(ctx context.Context, tx *bolt.Tx, cfg *structConfig) error {
 		switch fieldCfg.Index {
 		case tagID:
 			_, err = index.NewIDIndex(bucket, []byte(indexPrefix+fieldName))
-		case tagUniqueIdx:
-			_, err = index.NewUniqueIndex(bucket, []byte(indexPrefix+fieldName))
-		case tagIdx:
-			_, err = index.NewListIndex(bucket, []byte(indexPrefix+fieldName))
 		default:
-			err = ErrIdxNotFound
+			_, err = n.index(bucket, cfg.Name, fieldCfg.Index, fieldName)
 		}
 
 		if err != nil {
@@ -168,6 +164,12 @@ func (n *node) reIndex(ctx context.Context, tx *bolt.Tx, data interface{}, cfg *
 
 	if err := checkContext(ctx); err != nil {
 		return err
+	}
+
+	if n.s.encryptIndexes {
+		if err := root.createColumns(bucket, cfg); err != nil {
+			return err
+		}
 	}
 
 	// Collect the IDs first: updating records while iterating moves the cursor.
@@ -306,7 +308,7 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 			continue
 		}
 
-		idx, err := getIndex(bucket, fieldCfg.Index, fieldName)
+		idx, err := n.index(bucket, cfg.Name, fieldCfg.Index, fieldName)
 		if err != nil {
 			return err
 		}
@@ -350,12 +352,14 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 			continue
 		}
 
-		err = idx.RemoveID(ctx, id)
-		if err != nil {
-			return err
-		}
-		if err := checkContext(ctx); err != nil {
-			return err
+		if _, ok := idx.(*sealedIndex); !ok { // Add of a sealed index replaces the old value
+			err = idx.RemoveID(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := checkContext(ctx); err != nil {
+				return err
+			}
 		}
 
 		err = idx.Add(ctx, value, id)
@@ -396,6 +400,10 @@ func isIndexed(ctx context.Context, idx index.Index, value []byte, id []byte) (b
 	// they contain the separator, so the stored ID must match too.
 	if list, ok := idx.(*index.ListIndex); ok {
 		return bytes.Equal(list.IndexBucket.Get(internal.ListIndexKey(value, id)), id), nil
+	}
+
+	if sealed, ok := idx.(*sealedIndex); ok {
+		return sealed.holds(value, id)
 	}
 
 	saved, err := idx.Get(ctx, value)
@@ -619,7 +627,7 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 			continue
 		}
 
-		idx, err := getIndex(bucket, fieldCfg.Index, fieldName)
+		idx, err := n.index(bucket, cfg.Name, fieldCfg.Index, fieldName)
 		if err != nil {
 			return err
 		}
