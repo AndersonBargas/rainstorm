@@ -6,13 +6,13 @@
 
 - **`Revision`**, on every `Node`: each saved or deleted key adds exactly 1 to the
   revision of its bucket, in the same transaction. What was made from a bucket is still
-  right when the revision is the same.
-
-### Changed
-
-- The `Node` interface has the new method. Code that only uses `Node` is not affected; a
-  type of your own that implements it needs it.
-- The revision is the bbolt sequence of the bucket, which Rainstorm did not use before.
+  right when the revision is the same. The revision is the bbolt sequence of the bucket,
+  which Rainstorm did not use before. A type of your own that implements `Node` needs the
+  new method.
+- **`EncryptIndexes`**: indexes for encrypted databases that do not tell the indexed values
+  in the file. They are written in the transaction of the record, and searched in memory.
+- **`codec.Sealer`**, which the AES codec implements: `Seal` and `Open` for small values,
+  bound to a context.
 
 ## [6.2.0] — Unreleased
 

@@ -95,6 +95,9 @@ type Options struct {
 	// The root bucket name
 	rootBucket []string
 
+	// Whether the indexes are encrypted
+	encryptIndexes bool
+
 	// Path of the database file
 	path string
 
