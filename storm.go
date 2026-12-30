@@ -118,10 +118,11 @@ type DB struct {
 	// it was provided via UseDB (false).
 	boltOwned bool
 
-	// encryptIndexes records whether the indexes are encrypted, and sealed has
-	// them in memory.
+	// encryptIndexes records whether the indexes are encrypted. sealed has them in
+	// memory, and unsealed the values of records from before them.
 	encryptIndexes bool
 	sealed         *sealedColumns
+	unsealed       unsealedValues
 }
 
 // NativeDB returns the underlying bbolt database.

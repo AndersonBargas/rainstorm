@@ -84,8 +84,16 @@ func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string
 			}
 			// The records are from before the index. The next write makes it.
 			x.column = bucket
-			x.each = func(ctx context.Context, fn func(sealedEntry) error) error {
-				return n.eachValue(ctx, bucket, cfg.Type, fieldName, fn)
+			x.whole = func(ctx context.Context) (*sortedEntries, error) {
+				return n.s.unsealed.values(bucket.Tx().ID(), n.columnPlace(bucketName, ""), cfg.Type, fieldName, func() (*sortedEntries, error) {
+					var entries []sealedEntry
+					err := n.eachValue(ctx, bucket, cfg.Type, fieldName, func(e sealedEntry) error {
+						entries = append(entries, e)
+						return nil
+					})
+					own := sorted(entries)
+					return &own, err
+				})
 			}
 			return x, nil
 		}
@@ -121,6 +129,74 @@ func (x *sealedIndex) find() error {
 	}
 	x.memory = x.columns.of(x.place, string(generation.Get([]byte("id"))))
 	return nil
+}
+
+// unsealedValues has what searches read from records without an encrypted index, so
+// that a type that nobody writes to is read only once.
+type unsealedValues struct {
+	mu sync.Mutex
+	by map[string]*unsealedPlace // by bucket of records
+}
+
+type unsealedPlace struct {
+	mu    sync.Mutex
+	wrote int // the last write transaction that touched the records
+	have  map[unsealedField]unsealedEntries
+}
+
+type unsealedField struct {
+	t    reflect.Type
+	name string
+}
+
+type unsealedEntries struct {
+	tx      int // the ID of the read transaction
+	entries *sortedEntries
+}
+
+func (u *unsealedValues) at(place string) *unsealedPlace {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.by == nil {
+		u.by = map[string]*unsealedPlace{}
+	}
+	if u.by[place] == nil {
+		u.by[place] = &unsealedPlace{have: map[unsealedField]unsealedEntries{}}
+	}
+	return u.by[place]
+}
+
+// values returns the entries of a field for the read transaction tx. A read
+// transaction sees every write transaction up to its own ID, so two of them see the
+// same records when the last write came before both.
+func (u *unsealedValues) values(tx int, place string, t reflect.Type, name string, read func() (*sortedEntries, error)) (*sortedEntries, error) {
+	p, field := u.at(place), unsealedField{t, name}
+	p.mu.Lock()
+	if tx < p.wrote {
+		p.mu.Unlock()
+		return read()
+	}
+	defer p.mu.Unlock() // others that ask meanwhile wait for the same answer
+	if have, ok := p.have[field]; ok && have.tx >= p.wrote {
+		return have.entries, nil
+	}
+	entries, err := read()
+	if err == nil {
+		p.have[field] = unsealedEntries{tx, entries}
+	}
+	return entries, err
+}
+
+// writing takes note that a transaction changes the records of a bucket.
+func (n *node) writing(tx *bolt.Tx, bucketName string) {
+	if !n.s.encryptIndexes {
+		return
+	}
+	p := n.s.unsealed.at(n.columnPlace(bucketName, ""))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.wrote = tx.ID()
+	clear(p.have)
 }
 
 // eachValue gives what the records have in a field, except for zero values, which are
@@ -340,9 +416,9 @@ type sealedIndex struct {
 	columns *sealedColumns
 	memory  *sealedColumn
 
-	// each gives the entries when there is no column, and column is only the bucket
+	// whole gives the entries when there is no column, and column is only the bucket
 	// of the records.
-	each func(context.Context, func(sealedEntry) error) error
+	whole func(context.Context) (*sortedEntries, error)
 }
 
 var _ index.Index = (*sealedIndex)(nil)
@@ -492,14 +568,12 @@ func (x *sealedIndex) eachRaw(fn func(id, raw []byte) error) error {
 // look calls fn with the content that the transaction sees: base, but for the entries
 // that hidden tells, which are in over.
 func (x *sealedIndex) look(ctx context.Context, fn func(base, over *sortedEntries, hidden func(id string) bool)) error {
-	if x.each != nil {
-		var entries []sealedEntry
-		err := x.each(ctx, func(e sealedEntry) error { entries = append(entries, e); return nil })
+	if x.whole != nil {
+		own, err := x.whole(ctx)
 		if err != nil {
 			return err
 		}
-		own := sorted(entries)
-		fn(&own, &sortedEntries{}, func(string) bool { return false })
+		fn(own, &sortedEntries{}, func(string) bool { return false })
 		return nil
 	}
 	c, revision := x.memory, x.column.Sequence()
