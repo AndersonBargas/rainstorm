@@ -678,6 +678,31 @@ db, err := rainstorm.Open(ctx, "my.db", rainstorm.Codec(gob.Codec))
 
 AES wraps another codec with AES-GCM encryption.
 
+### Encrypted indexes
+
+The codec encrypts the records. The indexes are keys of the file, so the values of the indexed
+fields are readable in it, unless you open the database with `EncryptIndexes`:
+
+```go
+db, err := rainstorm.Open(ctx, "my.db", rainstorm.Codec(aesCodec), rainstorm.EncryptIndexes())
+```
+
+`One`, `Find`, `Range`, `Prefix`, `AllByIndex`, and unique fields work as before.
+
+- **In the file**, each entry is encrypted on its own and written in the transaction that writes
+  the record. It tells neither the value, nor its order, nor which records have the same one.
+- **In memory**, the values of an indexed field stay readable and in order from the first time the
+  index is used. That first use reads the whole index: about 60 ms for 80,000 records. Count on
+  the memory: about 130 bytes for each record and indexed field, more when the values are long.
+- **Record IDs are never encrypted**, nor are bucket names or the keys of the key/value store.
+- **A database that already has records** needs nothing. The first write of each type makes its
+  encrypted indexes and removes the readable ones. Until then a search reads the records. bbolt
+  leaves old pages in the file, so copy it with `CompactTo` and delete the old one. To turn the
+  option off, call `ReIndex` for each type.
+- Only one `DB` may have the file open for writing, also through `UseDB`.
+
+A codec of your own works too when it is a `codec.Sealer`.
+
 ### Custom codecs
 
 Implement the `codec.MarshalUnmarshaler` interface:
