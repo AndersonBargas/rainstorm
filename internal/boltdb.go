@@ -30,31 +30,46 @@ func (c *Cursor) Next() ([]byte, []byte) {
 	return c.C.Next()
 }
 
-// RangeCursor that can be reversed
+// SeekBefore moves c to the last key lower than bound.
+func SeekBefore(c *bolt.Cursor, bound []byte) ([]byte, []byte) {
+	if k, _ := c.Seek(bound); k == nil {
+		// Every key is lower than bound.
+		return c.Last()
+	}
+	return c.Prev()
+}
+
+// SeekLastPrefix moves c to the last key lower than or starting with prefix.
+func SeekLastPrefix(c *bolt.Cursor, prefix []byte) ([]byte, []byte) {
+	for i := len(prefix) - 1; i >= 0; i-- {
+		if prefix[i] != 0xff {
+			// The lowest key above every key that starts with prefix.
+			bound := append([]byte(nil), prefix[:i+1]...)
+			bound[i]++
+			return SeekBefore(c, bound)
+		}
+	}
+	return c.Last()
+}
+
+// RangeCursor walks the keys between Min and Max, both included. It can be reversed.
 type RangeCursor struct {
-	C         *bolt.Cursor
-	Reverse   bool
-	Min       []byte
-	Max       []byte
-	CompareFn func([]byte, []byte) int
+	C       *bolt.Cursor
+	Reverse bool
+	Min     []byte
+	Max     []byte
 }
 
 // First element
 func (c *RangeCursor) First() ([]byte, []byte) {
-	if c.Reverse {
-		k, v := c.C.Seek(c.Max)
-
-		// If Seek doesn't find a key it goes to the next.
-		// If so, we need to get the previous one to avoid
-		// including bigger values. #218
-		if !bytes.HasPrefix(k, c.Max) && k != nil {
-			k, v = c.C.Prev()
-		}
-
-		return k, v
+	if !c.Reverse {
+		return c.C.Seek(c.Min)
 	}
 
-	return c.C.Seek(c.Min)
+	if k, v := c.C.Seek(c.Max); k != nil && bytes.Equal(k, c.Max) {
+		return k, v
+	}
+	return SeekBefore(c.C, c.Max)
 }
 
 // Next element
@@ -67,12 +82,12 @@ func (c *RangeCursor) Next() ([]byte, []byte) {
 }
 
 // Continue tells if the loop needs to continue
-func (c *RangeCursor) Continue(val []byte) bool {
+func (c *RangeCursor) Continue(key []byte) bool {
 	if c.Reverse {
-		return val != nil && c.CompareFn(val, c.Min) >= 0
+		return key != nil && bytes.Compare(key, c.Min) >= 0
 	}
 
-	return val != nil && c.CompareFn(val, c.Max) <= 0
+	return key != nil && bytes.Compare(key, c.Max) <= 0
 }
 
 // PrefixCursor that can be reversed
@@ -84,26 +99,11 @@ type PrefixCursor struct {
 
 // First element
 func (c *PrefixCursor) First() ([]byte, []byte) {
-	var k, v []byte
-
-	for k, v = c.C.First(); k != nil && !bytes.HasPrefix(k, c.Prefix); k, v = c.C.Next() {
-	}
-
-	if k == nil {
-		return nil, nil
-	}
-
 	if c.Reverse {
-		kc, vc := k, v
-		for ; kc != nil && bytes.HasPrefix(kc, c.Prefix); kc, vc = c.C.Next() {
-			k, v = kc, vc
-		}
-		if kc != nil {
-			k, v = c.C.Prev()
-		}
+		return SeekLastPrefix(c.C, c.Prefix)
 	}
 
-	return k, v
+	return c.C.Seek(c.Prefix)
 }
 
 // Next element
@@ -126,4 +126,18 @@ func ListIndexKey(value, id []byte) []byte {
 	key = append(key, value...)
 	key = append(key, "__"...)
 	return append(key, id...)
+}
+
+// ListIndexValue returns the value of a list index entry, given its key and the
+// ID it stores. It reports false for a key that is not an entry, such as the
+// nested bucket that tracks the IDs.
+//
+// The value cannot be found from the key alone, because the value and the ID can
+// both contain the separator.
+func ListIndexValue(key, id []byte) ([]byte, bool) {
+	end := len(key) - len(id) - len("__")
+	if id == nil || end < 0 || !bytes.HasSuffix(key, id) || string(key[end:end+2]) != "__" {
+		return nil, false
+	}
+	return key[:end], true
 }

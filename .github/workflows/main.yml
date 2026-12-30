@@ -13,16 +13,16 @@ concurrency:
 
 jobs:
 
-  # -- quality (Go 1.24.x minimum): formatting, tidy, verify, vet, build ----------
+  # -- quality (Go 1.26.x minimum): formatting, tidy, verify, vet, build ----------
   quality:
-    name: Quality (1.24.x)
+    name: Quality (1.26.x)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.24.x'
+          go-version: '1.26.x'
           cache-dependency-path: go.sum
       - name: Formatting check
         run: |
@@ -60,7 +60,7 @@ jobs:
       - name: Run staticcheck
         run: staticcheck ./...
 
-  # -- test (matrix: 1.24.x minimum + stable current) ---------------------------
+  # -- test (matrix: 1.26.x minimum + stable current) ---------------------------
   test:
     name: Test (${{ matrix.go }})
     runs-on: ubuntu-latest
@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.24.x', 'stable']
+        go: ['1.26.x', 'stable']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6

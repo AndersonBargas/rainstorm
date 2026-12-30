@@ -1,7 +1,6 @@
 package index
 
 import (
-	"bytes"
 	"context"
 
 	"github.com/AndersonBargas/rainstorm/v6/internal"
@@ -109,14 +108,16 @@ func (idx *IDIndex) Range(ctx context.Context, min []byte, max []byte, opts *Opt
 		Reverse: opts != nil && opts.Reverse,
 		Min:     min,
 		Max:     max,
-		CompareFn: func(val, limit []byte) int {
-			return bytes.Compare(val, limit)
-		},
 	}
 
-	for ident, _ := c.First(); ident != nil && c.Continue(ident); ident, _ = c.Next() {
+	for ident, raw := c.First(); c.Continue(ident); ident, raw = c.Next() {
 		if err := checkContext(ctx); err != nil {
 			return nil, wrapError("index range", err)
+		}
+
+		// The record bucket also holds the index and metadata buckets.
+		if raw == nil {
+			continue
 		}
 
 		if opts != nil && opts.Skip > 0 {
@@ -156,9 +157,14 @@ func (idx *IDIndex) Prefix(ctx context.Context, prefix []byte, opts *Options) ([
 		Prefix:  prefix,
 	}
 
-	for ident, _ := c.First(); ident != nil && c.Continue(ident); ident, _ = c.Next() {
+	for ident, raw := c.First(); c.Continue(ident); ident, raw = c.Next() {
 		if err := checkContext(ctx); err != nil {
 			return nil, wrapError("index prefix", err)
+		}
+
+		// The record bucket also holds the index and metadata buckets.
+		if raw == nil {
+			continue
 		}
 
 		if opts != nil && opts.Skip > 0 {

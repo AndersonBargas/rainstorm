@@ -185,9 +185,6 @@ func (idx *UniqueIndex) Range(ctx context.Context, min []byte, max []byte, opts 
 		Reverse: opts != nil && opts.Reverse,
 		Min:     min,
 		Max:     max,
-		CompareFn: func(val, limit []byte) int {
-			return bytes.Compare(val, limit)
-		},
 	}
 
 	for val, ident := c.First(); val != nil && c.Continue(val); val, ident = c.Next() {

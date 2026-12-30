@@ -1,6 +1,7 @@
 package rainstorm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"reflect"
@@ -185,10 +186,7 @@ func (s *sorter) compareValue(left reflect.Value, right reflect.Value) int {
 		if lt, lok := left.Interface().(time.Time); lok {
 			if rt, rok := right.Interface().(time.Time); rok {
 				if lok && rok {
-					if lt.Before(rt) {
-						return -1
-					}
-					return 1
+					return lt.Compare(rt)
 				}
 			}
 		}
@@ -579,9 +577,9 @@ func newDeleteSink(node Node, kind interface{}) (*deleteSink, error) {
 }
 
 type deleteSink struct {
-	node    Node
-	ref     reflect.Value
-	removed int
+	node  Node
+	ref   reflect.Value
+	items []*item
 }
 
 func (d *deleteSink) elem() reflect.Value {
@@ -592,7 +590,19 @@ func (d *deleteSink) bucketName() string {
 	return bucketName(d.ref.Interface())
 }
 
+// add only takes note of the record. Deleting it here would move the cursor of
+// the query, which would then skip the record that follows.
 func (d *deleteSink) add(ctx context.Context, i *item) error {
+	if err := checkContext(ctx); err != nil {
+		return err
+	}
+
+	d.items = append(d.items, &item{bucket: i.bucket, k: bytes.Clone(i.k)})
+
+	return checkContext(ctx)
+}
+
+func (d *deleteSink) delete(ctx context.Context, i *item) error {
 	if err := checkContext(ctx); err != nil {
 		return err
 	}
@@ -648,12 +658,6 @@ func (d *deleteSink) add(ctx context.Context, i *item) error {
 		return err
 	}
 
-	d.removed++
-
-	if err := checkContext(ctx); err != nil {
-		return err
-	}
-
 	return nil
 }
 
@@ -662,8 +666,14 @@ func (d *deleteSink) flush(ctx context.Context) error {
 		return err
 	}
 
-	if d.removed == 0 {
+	if len(d.items) == 0 {
 		return ErrNotFound
+	}
+
+	for _, i := range d.items {
+		if err := d.delete(ctx, i); err != nil {
+			return err
+		}
 	}
 
 	return nil

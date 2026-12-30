@@ -1,10 +1,12 @@
 package rainstorm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/AndersonBargas/rainstorm/v6/index"
 	"github.com/AndersonBargas/rainstorm/v6/q"
@@ -658,7 +660,7 @@ func (n *node) Prefix(ctx context.Context, fieldName string, prefix string, to a
 
 	field, ok := cfg.Fields[fieldName]
 	if !ok || (!field.IsID && field.Index == "") {
-		query := newQuery(n, q.Re(fieldName, fmt.Sprintf("^%s", prefix)))
+		query := newQuery(n, q.NewFieldMatcher(fieldName, prefixMatcher(prefix)))
 		query.Skip(opts.Skip).Limit(opts.Limit)
 
 		if opts.Reverse {
@@ -765,4 +767,18 @@ func (n *node) Count(ctx context.Context, data any) (int, error) {
 		return 0, wrapError("count", err)
 	}
 	return count, nil
+}
+
+// prefixMatcher matches the string and []byte fields that start with it.
+type prefixMatcher string
+
+func (p prefixMatcher) MatchField(v any) (bool, error) {
+	switch value := v.(type) {
+	case string:
+		return strings.HasPrefix(value, string(p)), nil
+	case []byte:
+		return bytes.HasPrefix(value, []byte(p)), nil
+	default:
+		return false, fmt.Errorf("only string and []byte supported for prefix, got %T", v)
+	}
 }

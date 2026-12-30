@@ -162,6 +162,7 @@ go mod tidy
 | Would upgrading alter file compatibility? | Unlikely (bbolt maintains backwards compatibility), but must be verified |
 | Do v5 fixtures and v6 share same version? | Yes — both use v1.4.3 |
 | R6.6A action | **No change.** Evaluate in later subphase. |
+| v6.2.0 action | **Updated to v1.5.1** (2026-12-07). The v5 fixtures still pass on it. |
 
 ### B. testify (`github.com/stretchr/testify` v1.11.1)
 
@@ -217,8 +218,8 @@ go mod tidy
 | R6.6B action | **Policy documented here.** |
 
 **Policy:**
-- The module declares `go 1.24.0` as its minimum language/toolchain requirement.
-- CI proves the module builds and tests on Go 1.24.x (minimum) and current stable Go.
+- The module declares `go 1.26.0` as its minimum language/toolchain requirement since v6.2.0, because bbolt v1.5.1 requires it. It was `go 1.24.0` when this audit was written.
+- CI proves the module builds and tests on Go 1.26.x (minimum) and current stable Go.
 - Race detection, coverage, and compatibility suites run on stable only to control CI cost.
 - README will document supported Go versions in R6.7.
 - Dependency updates remain frozen for runtime codecs/storage in v6.
