@@ -653,6 +653,9 @@ func (d *deleteSink) delete(ctx context.Context, i *item) error {
 	if err := i.bucket.Delete(i.k); err != nil {
 		return err
 	}
+	if err := d.node.changed(i.bucket, d.node.resolveBucketName(d)); err != nil {
+		return err
+	}
 
 	if err := checkContext(ctx); err != nil {
 		return err

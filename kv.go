@@ -132,6 +132,9 @@ func (n *node) setBytes(ctx context.Context, tx *bolt.Tx, bucketName string, id,
 	if err := bucket.Put(id, data); err != nil {
 		return err
 	}
+	if err := n.changed(bucket, bucketName); err != nil {
+		return err
+	}
 	return checkContext(ctx)
 }
 
@@ -242,8 +245,14 @@ func (n *node) delete(ctx context.Context, tx *bolt.Tx, bucketName string, id []
 		return err
 	}
 
+	there := bucket.Get(id) != nil
 	if err := bucket.Delete(id); err != nil {
 		return err
+	}
+	if there {
+		if err := n.changed(bucket, bucketName); err != nil {
+			return err
+		}
 	}
 	return checkContext(ctx)
 }

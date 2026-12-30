@@ -25,6 +25,7 @@ Rainstorm is a simple and powerful toolkit for [BoltDB](https://github.com/etcd-
   - [Attaching to a caller-owned transaction](#attaching-to-a-caller-owned-transaction)
 - [Nodes and nested buckets](#nodes-and-nested-buckets)
 - [Key/value store](#keyvalue-store)
+- [Revisions](#revisions)
 - [Context and cancellation](#context-and-cancellation)
 - [Error handling](#error-handling)
 - [Database lifecycle](#database-lifecycle)
@@ -540,6 +541,29 @@ exists, err := db.KeyExists(ctx, "sessions", sessionID)
 // Delete
 err = db.Delete(ctx, "sessions", sessionID)
 ```
+
+## Revisions
+
+Every bucket has a revision. Each saved or deleted key adds exactly 1 to it, in the same
+transaction. When you keep something that was made from a bucket, one number tells whether
+it is still right:
+
+```go
+err := db.ReadTransaction(ctx, func(tx rainstorm.Node) error {
+	revision, err := tx.Revision(ctx, &User{})
+	if err != nil {
+		return err
+	}
+	if revision == report.Revision {
+		return nil // nothing changed since the report was made
+	}
+	report, err = makeReport(ctx, tx, revision)
+	return err
+})
+```
+
+Ask in the transaction that reads the records. The revision is stored and never goes back,
+not even when the bucket is dropped. Writes through `NativeDB` are not counted.
 
 ## Context and cancellation
 
