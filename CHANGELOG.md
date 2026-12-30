@@ -1,5 +1,50 @@
 # Changelog
 
+## [6.2.0] — Unreleased
+
+### Added
+
+- **`DB.CompactTo`**: writes a compact copy of the database to a new file, compares it
+  with the source key by key, and flushes it to disk. It refuses an existing file and
+  removes the copy if any step fails.
+
+### Changed
+
+- **Minimum Go version: 1.24 → 1.26**, required by bbolt v1.5.1.
+- **`go.etcd.io/bbolt` v1.4.3 → v1.5.1**. It fixes `Drop` leaving unreachable pages in
+  the file when the same transaction had written to the bucket. `CompactTo` recovers
+  pages lost this way.
+
+### Performance
+
+- **`ReIndex`** reads each record once. Its time used to grow with the square of the
+  number of records.
+- **`Prefix`** on an indexed field goes straight to the first match instead of reading
+  the index from the start.
+
+### Fixed
+
+- **`Select(...).Delete` skipped records** when the same transaction had already written
+  to the bucket. It could leave half of the matching records without an error.
+- **`Find` and `One` on an `index` field returned other values** that start with the
+  value asked for followed by `__`: looking for `a` also found `a__b`.
+- **`Find` and `One` on an `index` field panicked** when asked for an empty value. They
+  now return `ErrNotFound`, because empty values are not indexed.
+- **`Find` on an `index` field with the value `rainstorm`** always returned `ErrNotFound`.
+- **`Range` on an `index` field missed records** when one value is the start of another,
+  such as `a` and `a0`, or when an ID contains `__`.
+- **`Range` with `Reverse`** returned nothing when the maximum was above every key, missed
+  records that share the maximum value, and could include values above it.
+- **`Range` and `Prefix` on a string ID** returned `ErrNotFound` when the interval
+  included the internal index buckets, such as from `A` to `z`.
+- **`Prefix` on a field without an index** treated the prefix as a regular expression.
+- **`OrderBy` with several fields** ignored the fields after a `time.Time` when the times
+  were equal.
+- **`ListIndex.Remove`** also removed values that start with the given value followed by
+  `__`, and left the removed IDs behind.
+- **`q.Eq` and other comparisons panicked** when a nil slice field was compared with a
+  value of another kind.
+
 ## [6.1.2] — 2026-12-29
 
 ### Performance

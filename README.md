@@ -38,7 +38,7 @@ Rainstorm is a simple and powerful toolkit for [BoltDB](https://github.com/etcd-
 
 ## Installation
 
-Rainstorm v6 requires **Go 1.24** or later.
+Rainstorm v6 requires **Go 1.26** or later.
 
 ```sh
 go get github.com/AndersonBargas/rainstorm/v6
@@ -623,6 +623,23 @@ When `Open` is called with `UseDB`, Rainstorm borrows the database:
 - Rainstorm does not close a borrowed database.
 - `DB.Close()` returns nil for borrowed databases.
 - The caller owns the lifecycle and must keep it open while Rainstorm is active.
+
+### Compacting
+
+A bbolt file never shrinks: deleted records leave free pages that later writes reuse.
+`CompactTo` writes a copy without them to a new file, compares the copy with the source,
+and flushes it to disk:
+
+```go
+if err := db.CompactTo(ctx, "app.compact.db"); err != nil {
+	return err // the partial copy is removed; the source is never changed
+}
+```
+
+`CompactTo` does not replace the source. Stop writing before you call it, close the
+database, and then rename the files. Writes made after it returns are not in the copy.
+Keep the old file until the application opens the new one. The copy needs free disk space
+of up to the size of the source.
 
 ## Native BoltDB access
 

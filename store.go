@@ -8,7 +8,6 @@ import (
 
 	"github.com/AndersonBargas/rainstorm/v6/index"
 	"github.com/AndersonBargas/rainstorm/v6/internal"
-	"github.com/AndersonBargas/rainstorm/v6/q"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -171,24 +170,34 @@ func (n *node) reIndex(ctx context.Context, tx *bolt.Tx, data interface{}, cfg *
 		return err
 	}
 
-	total, err := root.Count(ctx, data)
-	if err != nil {
-		return err
+	// Collect the IDs first: updating records while iterating moves the cursor.
+	var ids [][]byte
+	c := bucket.Cursor()
+	for k, v := c.First(); k != nil; k, v = c.Next() {
+		if err := checkContext(ctx); err != nil {
+			return err
+		}
+		if v != nil {
+			ids = append(ids, bytes.Clone(k))
+		}
 	}
 
-	if err := checkContext(ctx); err != nil {
-		return err
-	}
-
-	for i := 0; i < total; i++ {
+	destination := reflect.ValueOf(data).Elem()
+	for _, id := range ids {
 		if err := checkContext(ctx); err != nil {
 			return err
 		}
 
-		err = root.Select(q.True()).Skip(i).First(ctx, data)
-		if err != nil {
+		// Decode into a temporary: codecs can keep fields the record leaves out.
+		record := reflect.New(destination.Type())
+		if err := n.codec.Unmarshal(bucket.Get(id), record.Interface()); err != nil {
 			return err
 		}
+
+		if err := checkContext(ctx); err != nil {
+			return err
+		}
+		destination.Set(record.Elem())
 
 		if err := checkContext(ctx); err != nil {
 			return err

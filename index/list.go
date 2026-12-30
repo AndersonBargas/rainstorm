@@ -113,22 +113,24 @@ func (idx *ListIndex) Remove(ctx context.Context, value []byte) error {
 	}
 
 	var err error
-	var keys [][]byte
+	var keys, ids [][]byte
 
 	c := idx.IndexBucket.Cursor()
 	prefix := generatePrefix(value)
 
-	for k, _ := c.Seek(prefix); bytes.HasPrefix(k, prefix); k, _ = c.Next() {
+	for k, id := c.Seek(prefix); bytes.HasPrefix(k, prefix); k, id = c.Next() {
 		if err := checkContext(ctx); err != nil {
 			return wrapError("index remove", err)
 		}
+		if !holdsValue(k, id, value) {
+			continue
+		}
 		// Defensive copy: cursor buffer is not stable across mutations.
-		keyCopy := make([]byte, len(k))
-		copy(keyCopy, k)
-		keys = append(keys, keyCopy)
+		keys = append(keys, bytes.Clone(k))
+		ids = append(ids, bytes.Clone(id))
 	}
 
-	for _, k := range keys {
+	for i, k := range keys {
 		if err := checkContext(ctx); err != nil {
 			return wrapError("index remove", err)
 		}
@@ -136,18 +138,13 @@ func (idx *ListIndex) Remove(ctx context.Context, value []byte) error {
 		if err != nil {
 			return wrapError("index remove", err)
 		}
+		err = idx.IDs.Remove(ctx, ids[i])
+		if err != nil {
+			return wrapError("index remove", err)
+		}
 		if err := checkContext(ctx); err != nil {
 			return wrapError("index remove", err)
 		}
-	}
-
-	if err := checkContext(ctx); err != nil {
-		return wrapError("index remove", err)
-	}
-
-	err = idx.IDs.RemoveID(ctx, value)
-	if err != nil {
-		return wrapError("index remove", err)
 	}
 
 	return wrapError("index remove", checkContext(ctx))
@@ -197,12 +194,13 @@ func (idx *ListIndex) Get(ctx context.Context, value []byte) ([]byte, error) {
 	c := idx.IndexBucket.Cursor()
 	prefix := generatePrefix(value)
 
-	k, id := c.Seek(prefix)
-	if bytes.HasPrefix(k, prefix) {
+	for k, id := c.Seek(prefix); bytes.HasPrefix(k, prefix); k, id = c.Next() {
 		if err := checkContext(ctx); err != nil {
 			return nil, wrapError("index get", err)
 		}
-		return id, nil
+		if holdsValue(k, id, value) {
+			return id, nil
+		}
 	}
 
 	if err := checkContext(ctx); err != nil {
@@ -219,32 +217,19 @@ func (idx *ListIndex) All(ctx context.Context, value []byte, opts *Options) ([][
 	}
 
 	var list [][]byte
-	c := idx.IndexBucket.Cursor()
-	cur := internal.Cursor{C: c, Reverse: opts != nil && opts.Reverse}
-
-	prefix := generatePrefix(value)
-
-	k, id := c.Seek(prefix)
-	if cur.Reverse {
-		var count int
-		kc := k
-		idc := id
-		for ; kc != nil && bytes.HasPrefix(kc, prefix); kc, idc = c.Next() {
-			if err := checkContext(ctx); err != nil {
-				return nil, wrapError("index all", err)
-			}
-			count++
-			k, id = kc, idc
-		}
-		if kc != nil {
-			k, id = c.Prev()
-		}
-		list = make([][]byte, 0, count)
+	c := internal.PrefixCursor{
+		C:       idx.IndexBucket.Cursor(),
+		Reverse: opts != nil && opts.Reverse,
+		Prefix:  generatePrefix(value),
 	}
 
-	for ; bytes.HasPrefix(k, prefix); k, id = cur.Next() {
+	for k, id := c.First(); c.Continue(k); k, id = c.Next() {
 		if err := checkContext(ctx); err != nil {
 			return nil, wrapError("index all", err)
+		}
+
+		if !holdsValue(k, id, value) {
+			continue
 		}
 
 		if opts != nil && opts.Skip > 0 {
@@ -320,24 +305,11 @@ func (idx *ListIndex) Range(ctx context.Context, min []byte, max []byte, opts *O
 
 	var list [][]byte
 
-	c := internal.RangeCursor{
-		C:       idx.IndexBucket.Cursor(),
-		Reverse: opts != nil && opts.Reverse,
-		Min:     min,
-		Max:     max,
-		CompareFn: func(val, limit []byte) int {
-			pos := bytes.LastIndex(val, []byte("__"))
-			return bytes.Compare(val[:pos], limit)
-		},
-	}
+	c := newListRange(idx.IndexBucket.Cursor(), min, max, opts != nil && opts.Reverse)
 
-	for k, id := c.First(); c.Continue(k); k, id = c.Next() {
+	for id := c.first(); id != nil; id = c.next() {
 		if err := checkContext(ctx); err != nil {
 			return nil, wrapError("index range", err)
-		}
-
-		if id == nil || bytes.Equal(k, []byte("rainstorm__ids")) {
-			continue
 		}
 
 		if opts != nil && opts.Skip > 0 {
@@ -377,12 +349,13 @@ func (idx *ListIndex) Prefix(ctx context.Context, prefix []byte, opts *Options) 
 		Prefix:  prefix,
 	}
 
-	for k, id := c.First(); k != nil && c.Continue(k); k, id = c.Next() {
+	for k, id := c.First(); c.Continue(k); k, id = c.Next() {
 		if err := checkContext(ctx); err != nil {
 			return nil, wrapError("index prefix", err)
 		}
 
-		if id == nil || bytes.Equal(k, []byte("rainstorm__ids")) {
+		value, ok := internal.ListIndexValue(k, id)
+		if !ok || !bytes.HasPrefix(value, prefix) {
 			continue
 		}
 
@@ -409,13 +382,14 @@ func (idx *ListIndex) Prefix(ctx context.Context, prefix []byte, opts *Options) 
 	return list, nil
 }
 
+// generatePrefix returns the start shared by the keys of every entry of value.
+// Entries of longer values can start with it too: see holdsValue.
 func generatePrefix(value []byte) []byte {
-	prefix := make([]byte, len(value)+2)
-	var i int
-	for i = range value {
-		prefix[i] = value[i]
-	}
-	prefix[i+1] = '_'
-	prefix[i+2] = '_'
-	return prefix
+	return internal.ListIndexKey(value, nil)
+}
+
+// holdsValue reports whether the entry stored under key belongs to value.
+func holdsValue(key, id, value []byte) bool {
+	saved, ok := internal.ListIndexValue(key, id)
+	return ok && bytes.Equal(saved, value)
 }
