@@ -563,7 +563,7 @@ func (f *firstSink) readOnly() bool {
 	return true
 }
 
-func newDeleteSink(node Node, kind interface{}) (*deleteSink, error) {
+func newDeleteSink(node *node, kind interface{}) (*deleteSink, error) {
 	ref := reflect.ValueOf(kind)
 
 	if !ref.IsValid() || ref.Kind() != reflect.Ptr || ref.Elem().Kind() != reflect.Struct {
@@ -577,7 +577,7 @@ func newDeleteSink(node Node, kind interface{}) (*deleteSink, error) {
 }
 
 type deleteSink struct {
-	node  Node
+	node  *node
 	ref   reflect.Value
 	items []*item
 }
@@ -651,6 +651,9 @@ func (d *deleteSink) delete(ctx context.Context, i *item) error {
 	}
 
 	if err := i.bucket.Delete(i.k); err != nil {
+		return err
+	}
+	if err := d.node.changed(i.bucket, d.node.resolveBucketName(d), i.k); err != nil {
 		return err
 	}
 

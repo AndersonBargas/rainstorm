@@ -12,6 +12,7 @@ type Node interface {
 	TypeStore
 	KeyValueStore
 	BucketScanner
+	Follower
 
 	// From returns a new Rainstorm node with a new bucket root below the current.
 	// All DB operations on the new node will be executed relative to this bucket.

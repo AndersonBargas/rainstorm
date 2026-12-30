@@ -25,6 +25,7 @@ Rainstorm is a simple and powerful toolkit for [BoltDB](https://github.com/etcd-
   - [Attaching to a caller-owned transaction](#attaching-to-a-caller-owned-transaction)
 - [Nodes and nested buckets](#nodes-and-nested-buckets)
 - [Key/value store](#keyvalue-store)
+- [Following changes](#following-changes)
 - [Context and cancellation](#context-and-cancellation)
 - [Error handling](#error-handling)
 - [Database lifecycle](#database-lifecycle)
@@ -540,6 +541,54 @@ exists, err := db.KeyExists(ctx, "sessions", sessionID)
 // Delete
 err = db.Delete(ctx, "sessions", sessionID)
 ```
+
+## Following changes
+
+Every bucket has a revision. Each saved or deleted key adds exactly 1 to it, in the same
+transaction. So a cache, or an index in memory, can prove that it is up to date, and read
+only what changed when it is not:
+
+```go
+sub, err := db.Subscribe(&User{}) // before the first read
+if err != nil {
+	return err
+}
+defer sub.Close()
+
+var at uint64
+for {
+	err := db.ReadTransaction(ctx, func(tx rainstorm.Node) error {
+		changes, err := tx.Changes(ctx, &User{}, at)
+		if err != nil {
+			return err
+		}
+		if !changes.Complete {
+			// Too far behind, or the first time: read the whole bucket.
+		}
+		for _, key := range changes.Keys {
+			// Read this one again. It is gone when it is not found.
+		}
+		at = changes.Revision
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	<-sub.C // after the next commit that changed the bucket
+}
+```
+
+- **Nothing is missed silently.** `Complete` is false when the keys of some change are not
+  known: the subscriber is further behind than `KeepChanges` (10,000 as installed), the
+  database was opened again since, or the bucket was dropped. The revision itself is stored
+  and never goes back.
+- **`Changes` answers for the transaction that asks**, so what you read in it matches.
+- **Who writes never waits.** `C` holds one value: several commits may tell you once.
+- **A rolled back transaction** tells nobody, and its revisions are used again.
+- Only one process can have the file open for writing, so there is no one else to follow.
+  Writes through `NativeDB` are not followed.
+
+Subscribing is optional: `Revision` and `Changes` work alone.
 
 ## Context and cancellation
 

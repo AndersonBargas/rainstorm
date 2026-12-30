@@ -386,6 +386,9 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 	if err := bucket.Put(id, raw); err != nil {
 		return err
 	}
+	if err := n.changed(bucket, cfg.Name, id); err != nil {
+		return err
+	}
 	return checkContext(ctx)
 }
 
@@ -552,6 +555,10 @@ func (n *node) drop(ctx context.Context, tx *bolt.Tx, bucketName string) error {
 		return err
 	}
 
+	if err := n.dropping(tx, bucketName); err != nil {
+		return err
+	}
+
 	bucket := n.getBucket(tx)
 	var err error
 	if bucket == nil {
@@ -653,6 +660,9 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 	}
 
 	if err := bucket.Delete(id); err != nil {
+		return err
+	}
+	if err := n.changed(bucket, cfg.Name, id); err != nil {
 		return err
 	}
 	return checkContext(ctx)

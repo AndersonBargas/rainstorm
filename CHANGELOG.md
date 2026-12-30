@@ -1,5 +1,25 @@
 # Changelog
 
+## [6.3.0] — Unreleased
+
+### Added
+
+- **Following a bucket**: `Revision`, `Changes`, and `Subscribe`, on every `Node`. Each
+  saved or deleted key adds exactly 1 to the revision of its bucket, in the same
+  transaction. A copy in memory proves that it is up to date by comparing one number,
+  asks which keys changed since the revision that it has, and can be told after each
+  commit. A slow subscriber never holds up who writes.
+- **`KeepChanges`**: how many changes of each bucket are known by key. The default is
+  10,000, in memory only.
+
+### Changed
+
+- The `Node` interface has the three new methods. Code that only uses `Node` is not
+  affected; a type of your own that implements it needs them.
+- The revision is the bbolt sequence of the bucket, which Rainstorm did not use before.
+  Code that calls `NextSequence` on a bucket of Rainstorm through `NativeDB` makes
+  followers read that bucket again.
+
 ## [6.2.0] — Unreleased
 
 ### Added
