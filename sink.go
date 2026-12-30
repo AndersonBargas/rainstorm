@@ -624,7 +624,7 @@ func (d *deleteSink) delete(ctx context.Context, i *item) error {
 		if fieldCfg.Index == "" {
 			continue
 		}
-		idx, err := d.node.index(i.bucket, d.node.resolveBucketName(d), fieldCfg.Index, fieldName)
+		idx, err := d.node.index(ctx, i.bucket, d.node.resolveBucketName(d), info, fieldName)
 		if err != nil {
 			return err
 		}

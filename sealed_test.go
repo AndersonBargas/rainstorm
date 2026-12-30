@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -131,7 +132,12 @@ func TestSealedIndexesAnswerAsReadableOnes(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		private.encryptIndexes = false // the first records are from before the option
 		for i := range 500 {
+			if i == 40 {
+				private.encryptIndexes = true
+				same("before the first write", plain, private)
+			}
 			if r.IntN(15) == 0 {
 				private.sealed = newSealedColumns() // as when it is opened again
 			}
@@ -315,7 +321,12 @@ func TestSealedIndexRemovesAValue(t *testing.T) {
 	}
 	if err := db.WriteTransaction(ctx, func(n Node) error {
 		in := n.(*node)
-		idx, err := in.index(in.getBucket(in.tx, "sealedRecord"), "sealedRecord", tagIdx, "Group")
+		ref := reflect.ValueOf(&sealedRecord{})
+		cfg, err := extract(&ref)
+		if err != nil {
+			return err
+		}
+		idx, err := in.index(ctx, in.getBucket(in.tx, cfg.Name), cfg.Name, cfg, "Group")
 		if err != nil {
 			return err
 		}
@@ -341,19 +352,31 @@ func TestTurningEncryptIndexesOnAndOff(t *testing.T) {
 
 	db = open(EncryptIndexes())
 	var found []sealedRecord
-	for what, err := range map[string]error{
-		"save": db.Save(ctx, rec), "find": db.Find(ctx, "Group", "g", &found), "init": db.Init(ctx, rec), "delete": db.DeleteStruct(ctx, rec),
-	} {
-		if !errors.Is(err, ErrReIndexNeeded) {
-			t.Errorf("%s: %v", what, err)
+	look := func(when string, names string) {
+		t.Helper()
+		found = nil
+		if err := db.Find(ctx, "Group", "g", &found, Reverse()); err != nil {
+			t.Fatal(when, err)
+		}
+		got := ""
+		for _, r := range found {
+			got += r.Name
+		}
+		if got != names {
+			t.Errorf("%s: found %q, want %q", when, got, names)
+		}
+		if err := db.One(ctx, "Name", "n", &sealedRecord{}); err != nil {
+			t.Error(when, err)
 		}
 	}
-	if err := db.ReIndex(ctx, &sealedRecord{}); err != nil {
+	look("before the first write", "n")
+	if err := db.Save(ctx, &sealedRecord{ID: 2, Group: "g", Name: "n"}); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("a value that the old records have: %v", err)
+	}
+	if err := db.Save(ctx, &sealedRecord{ID: 2, Group: "g", Name: "m"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Find(ctx, "Group", "g", &found); err != nil || len(found) != 1 {
-		t.Errorf("found %v, %v", found, err)
-	}
+	look("after it", "mn")
 	if err := db.NativeDB().View(func(tx *bolt.Tx) error {
 		if tx.Bucket([]byte("sealedRecord")).Bucket([]byte(indexPrefix+"Group")) != nil {
 			t.Error("the readable index is still there")
@@ -364,13 +387,15 @@ func TestTurningEncryptIndexesOnAndOff(t *testing.T) {
 	}
 	_ = db.Close()
 
+	db = open(EncryptIndexes())
+	look("opened again", "mn")
+	_ = db.Close()
+
 	db = open()
 	if err := db.ReIndex(ctx, &sealedRecord{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Find(ctx, "Group", "g", &found); err != nil || len(found) != 1 {
-		t.Errorf("found %v, %v", found, err)
-	}
+	look("turned off", "mn")
 
 	if _, err := Open(ctx, filepath.Join(t.TempDir(), "json.db"), EncryptIndexes()); !errors.Is(err, ErrSealerNeeded) {
 		t.Errorf("with a codec that does not encrypt: %v", err)

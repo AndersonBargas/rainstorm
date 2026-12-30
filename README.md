@@ -695,10 +695,10 @@ db, err := rainstorm.Open(ctx, "my.db", rainstorm.Codec(aesCodec), rainstorm.Enc
   index is used. That first use reads the whole index: about 60 ms for 80,000 records. Count on
   the memory: about 130 bytes for each record and indexed field, more when the values are long.
 - **Record IDs are never encrypted**, nor are bucket names or the keys of the key/value store.
-- **A database that has records** needs a `ReIndex` of each type, after turning the option on or
-  off. With it on, a type that was not reindexed returns `ErrReIndexNeeded`. ReIndex deletes the
-  readable indexes, but bbolt leaves old pages in the file: copy it with `CompactTo` and delete
-  the old one.
+- **A database that already has records** needs nothing. The first write of each type makes its
+  encrypted indexes and removes the readable ones. Until then a search reads the records. bbolt
+  leaves old pages in the file, so copy it with `CompactTo` and delete the old one. To turn the
+  option off, call `ReIndex` for each type.
 - Only one `DB` may have the file open for writing, also through `UseDB`.
 
 A codec of your own works too when it is a `codec.Sealer`.

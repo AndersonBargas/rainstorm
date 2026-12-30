@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/AndersonBargas/rainstorm/v6/codec"
 	"github.com/AndersonBargas/rainstorm/v6/index"
 	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 // A bbolt index has the values as keys, in order, so whoever has the file can read them.
@@ -31,8 +33,9 @@ import (
 // read in the file. The IDs of the records are never encrypted.
 //
 // The values of the indexed fields stay in memory from the first time that an index is
-// used. Turning the option on or off for a database that has records needs a ReIndex of
-// each type. Until then its operations return ErrReIndexNeeded when the option is on.
+// used. When a type has records from before the option, or from before one of its
+// indexes, its next write makes the encrypted index and removes the readable one. Until
+// then a search reads the records. Turning the option off needs a ReIndex of each type.
 //
 // Only one DB may have the file open for writing with it, also through UseDB.
 func EncryptIndexes() OpenOption {
@@ -53,7 +56,8 @@ const (
 var changesKept = 4096
 
 // index returns the index of a field.
-func (n *node) index(bucket *bolt.Bucket, bucketName, kind, fieldName string) (index.Index, error) {
+func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string, cfg *structConfig, fieldName string) (index.Index, error) {
+	kind := cfg.Fields[fieldName].Index
 	if !n.s.encryptIndexes || kind == tagID {
 		return getIndex(bucket, kind, fieldName)
 	}
@@ -64,30 +68,93 @@ func (n *node) index(bucket *bolt.Bucket, bucketName, kind, fieldName string) (i
 	if !ok {
 		return nil, ErrSealerNeeded
 	}
+	name := []byte(sealedPrefix + fieldName)
 	x := &sealedIndex{
-		column: bucket.Bucket([]byte(sealedPrefix + fieldName)),
-		sealer: sealer,
-		place:  n.columnPlace(bucketName, fieldName),
-		unique: kind == tagUniqueIdx,
+		column:  bucket.Bucket(name),
+		sealer:  sealer,
+		place:   n.columnPlace(bucketName, fieldName),
+		columns: n.s.sealed,
+		unique:  kind == tagUniqueIdx,
 	}
 	if x.column == nil {
-		if hasRecords(bucket) {
-			return nil, ErrReIndexNeeded
-		}
+		records := hasRecords(bucket)
 		if !bucket.Writable() {
-			return nil, index.ErrNotFound
+			if !records {
+				return nil, index.ErrNotFound
+			}
+			// The records are from before the index. The next write makes it.
+			x.column = bucket
+			x.each = func(ctx context.Context, fn func(sealedEntry) error) error {
+				return n.eachValue(ctx, bucket, cfg.Type, fieldName, fn)
+			}
+			return x, nil
 		}
 		if err := n.createColumn(bucket, x.place, fieldName); err != nil {
 			return nil, err
 		}
-		x.column = bucket.Bucket([]byte(sealedPrefix + fieldName))
+		x.column = bucket.Bucket(name)
+		if err := x.find(); err != nil {
+			return nil, err
+		}
+		if !records {
+			return x, nil
+		}
+		if err := n.eachValue(ctx, bucket, cfg.Type, fieldName, func(e sealedEntry) error {
+			return x.Add(ctx, []byte(e.value), []byte(e.id))
+		}); err != nil {
+			return nil, err
+		}
+		// What was readable goes. bbolt says so when there is none.
+		if err := bucket.DeleteBucket([]byte(indexPrefix + fieldName)); err != nil && !errors.Is(err, berrors.ErrBucketNotFound) {
+			return nil, err
+		}
+		return x, nil
 	}
+	return x, x.find()
+}
+
+// find finds the column in memory.
+func (x *sealedIndex) find() error {
 	generation := x.column.Bucket([]byte(generationBucket))
 	if generation == nil {
-		return nil, ErrReIndexNeeded
+		return errors.New("an encrypted index is damaged: reindex this type")
 	}
-	x.memory = n.s.sealed.of(x.place, string(generation.Get([]byte("id"))))
-	return x, nil
+	x.memory = x.columns.of(x.place, string(generation.Get([]byte("id"))))
+	return nil
+}
+
+// eachValue gives what the records have in a field, except for zero values, which are
+// not indexed.
+func (n *node) eachValue(ctx context.Context, bucket *bolt.Bucket, t reflect.Type, fieldName string, fn func(sealedEntry) error) error {
+	c := bucket.Cursor()
+	for id, raw := c.First(); id != nil; id, raw = c.Next() {
+		if err := checkContext(ctx); err != nil {
+			return err
+		}
+		if raw == nil {
+			continue
+		}
+		record := reflect.New(t).Elem()
+		if err := n.codec.Unmarshal(raw, record.Addr().Interface()); err != nil {
+			return err
+		}
+		one, err := extractSingleField(&record, fieldName)
+		if err != nil {
+			return err
+		}
+		field := one.Fields[fieldName]
+		if field.IsZero {
+			continue
+		}
+		value, err := toBytes(field.Value.Interface(), n.codec)
+		if err != nil {
+			return err
+		}
+		if err := fn(sealedEntry{string(value), string(id)}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func hasRecords(bucket *bolt.Bucket) bool {
@@ -266,11 +333,16 @@ func (c *sealedColumn) committed(tx *bolt.Tx) {
 
 // sealedIndex is the index of one field in one transaction.
 type sealedIndex struct {
-	column *bolt.Bucket
-	sealer codec.Sealer
-	place  string
-	unique bool
-	memory *sealedColumn
+	column  *bolt.Bucket
+	sealer  codec.Sealer
+	place   string
+	unique  bool
+	columns *sealedColumns
+	memory  *sealedColumn
+
+	// each gives the entries when there is no column, and column is only the bucket
+	// of the records.
+	each func(context.Context, func(sealedEntry) error) error
 }
 
 var _ index.Index = (*sealedIndex)(nil)
@@ -407,8 +479,8 @@ func (x *sealedIndex) load(ctx context.Context, each func(func(id, raw []byte) e
 	return entries, err
 }
 
-// each gives every entry of the column as the transaction sees it.
-func (x *sealedIndex) each(fn func(id, raw []byte) error) error {
+// eachRaw gives every entry of the column as the transaction sees it.
+func (x *sealedIndex) eachRaw(fn func(id, raw []byte) error) error {
 	return x.column.ForEach(func(id, raw []byte) error {
 		if raw == nil {
 			return nil // the bucket of the generation
@@ -420,6 +492,16 @@ func (x *sealedIndex) each(fn func(id, raw []byte) error) error {
 // look calls fn with the content that the transaction sees: base, but for the entries
 // that hidden tells, which are in over.
 func (x *sealedIndex) look(ctx context.Context, fn func(base, over *sortedEntries, hidden func(id string) bool)) error {
+	if x.each != nil {
+		var entries []sealedEntry
+		err := x.each(ctx, func(e sealedEntry) error { entries = append(entries, e); return nil })
+		if err != nil {
+			return err
+		}
+		own := sorted(entries)
+		fn(&own, &sortedEntries{}, func(string) bool { return false })
+		return nil
+	}
 	c, revision := x.memory, x.column.Sequence()
 	if x.column.Writable() {
 		c.mu.Lock()
@@ -440,7 +522,7 @@ func (x *sealedIndex) look(ctx context.Context, fn func(base, over *sortedEntrie
 						}
 					}
 				}
-				return x.each(func(id, raw []byte) error {
+				return x.eachRaw(func(id, raw []byte) error {
 					if _, ok := c.changed[string(id)]; ok {
 						return nil
 					}
@@ -460,7 +542,7 @@ func (x *sealedIndex) look(ctx context.Context, fn func(base, over *sortedEntrie
 		c.mu.Lock()
 		var err error
 		if !c.loaded || c.at < revision {
-			err = x.bring(ctx, revision, func(id string) []byte { return x.column.Get([]byte(id)) }, x.each)
+			err = x.bring(ctx, revision, func(id string) []byte { return x.column.Get([]byte(id)) }, x.eachRaw)
 		}
 		c.mu.Unlock()
 		if err != nil {
@@ -491,7 +573,7 @@ func (x *sealedIndex) look(ctx context.Context, fn func(base, over *sortedEntrie
 		fn(&c.entries, &old, func(id string) bool { return since[id] })
 	default:
 		// Too old: it reads the column for itself.
-		entries, err := x.load(ctx, x.each)
+		entries, err := x.load(ctx, x.eachRaw)
 		if err != nil {
 			return err
 		}

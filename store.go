@@ -88,7 +88,7 @@ func (n *node) init(ctx context.Context, tx *bolt.Tx, cfg *structConfig) error {
 		case tagID:
 			_, err = index.NewIDIndex(bucket, []byte(indexPrefix+fieldName))
 		default:
-			_, err = n.index(bucket, cfg.Name, fieldCfg.Index, fieldName)
+			_, err = n.index(ctx, bucket, cfg.Name, cfg, fieldName)
 		}
 
 		if err != nil {
@@ -308,7 +308,7 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 			continue
 		}
 
-		idx, err := n.index(bucket, cfg.Name, fieldCfg.Index, fieldName)
+		idx, err := n.index(ctx, bucket, cfg.Name, cfg, fieldName)
 		if err != nil {
 			return err
 		}
@@ -627,7 +627,7 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 			continue
 		}
 
-		idx, err := n.index(bucket, cfg.Name, fieldCfg.Index, fieldName)
+		idx, err := n.index(ctx, bucket, cfg.Name, cfg, fieldName)
 		if err != nil {
 			return err
 		}
