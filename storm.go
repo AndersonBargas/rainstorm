@@ -108,6 +108,8 @@ type DB struct {
 	// boltOwned records whether Rainstorm opened Bolt itself (true) or whether
 	// it was provided via UseDB (false).
 	boltOwned bool
+
+	together together
 }
 
 // NativeDB returns the underlying bbolt database.
