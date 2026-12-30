@@ -4,6 +4,10 @@
 
 ### Added
 
+- **`EncryptIndexes`**: indexes for encrypted databases that do not tell the indexed values
+  in the file. They are written in the transaction of the record, and searched in memory.
+- **`codec.Sealer`**, which the AES codec implements: `Seal` and `Open` for small values,
+  bound to a context.
 - **`DB.WriteTogether`**: small writes that come at the same time share one commit, and
   one wait for the disk. A write that comes alone does not wait. One that fails does not
   affect the others. `DB.NativeWriteTogether` is the same with the bbolt transaction.

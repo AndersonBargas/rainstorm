@@ -15,6 +15,8 @@ import (
 
 const name = "aes-"
 
+var _ codec.Sealer = (*AES)(nil)
+
 // AES is an Codec that encrypts the data and uses a sub marshaller to actually serialize the data
 type AES struct {
 	subMarshaller codec.MarshalUnmarshaler
@@ -53,26 +55,38 @@ func (c *AES) Marshal(v interface{}) ([]byte, error) {
 		return nil, err
 	}
 
-	nonce := make([]byte, c.aesGCM.NonceSize())
-	_, err = io.ReadFull(rand.Reader, nonce)
-	if err != nil {
-		return nil, fmt.Errorf("error reading random nonce: %w", err)
-	}
-
-	return c.aesGCM.Seal(nonce, nonce, data, nil), nil
+	return c.Seal(data, nil)
 }
 
 // Unmarshal unmarshals the given encrypted byte array to the given type
 func (c *AES) Unmarshal(data []byte, v interface{}) error {
-	nonceSize := c.aesGCM.NonceSize()
-	if len(data) < nonceSize {
-		return fmt.Errorf("not enough data for aes decryption (%d < %d)", len(data), nonceSize)
-	}
-
-	decrypted, err := c.aesGCM.Open(nil, data[:nonceSize], data[nonceSize:], nil)
+	decrypted, err := c.Open(data, nil)
 	if err != nil {
-		return fmt.Errorf("error decrypting data: %w", err)
+		return err
 	}
 
 	return c.subMarshaller.Unmarshal(decrypted, v)
+}
+
+// Seal encrypts plain, and binds it to context, which is not in the result.
+func (c *AES) Seal(plain, context []byte) ([]byte, error) {
+	nonce := make([]byte, c.aesGCM.NonceSize(), c.aesGCM.NonceSize()+len(plain)+c.aesGCM.Overhead())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, fmt.Errorf("error reading random nonce: %w", err)
+	}
+	return c.aesGCM.Seal(nonce, nonce, plain, context), nil
+}
+
+// Open decrypts what Seal made with the same context.
+func (c *AES) Open(sealed, context []byte) ([]byte, error) {
+	nonceSize := c.aesGCM.NonceSize()
+	if len(sealed) < nonceSize {
+		return nil, fmt.Errorf("not enough data for aes decryption (%d < %d)", len(sealed), nonceSize)
+	}
+
+	plain, err := c.aesGCM.Open(nil, sealed[:nonceSize], sealed[nonceSize:], context)
+	if err != nil {
+		return nil, fmt.Errorf("error decrypting data: %w", err)
+	}
+	return plain, nil
 }

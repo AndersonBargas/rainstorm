@@ -34,6 +34,7 @@ type fieldConfig struct {
 
 // structConfig is a structure gathering all the relevant informations about a model
 type structConfig struct {
+	Type   reflect.Type
 	Name   string
 	Fields map[string]*fieldConfig
 	ID     *fieldConfig
@@ -81,7 +82,7 @@ func extract(s *reflect.Value, mi ...*structConfig) (*structConfig, error) {
 		m = mi[0]
 		child = true
 	} else {
-		m = &structConfig{}
+		m = &structConfig{Type: typ}
 		m.Fields = make(map[string]*fieldConfig)
 	}
 
@@ -201,7 +202,7 @@ func extractField(value *reflect.Value, field *reflect.StructField, m *structCon
 }
 
 func extractSingleField(ref *reflect.Value, fieldName string) (*structConfig, error) {
-	var cfg structConfig
+	cfg := structConfig{Type: ref.Type()}
 	cfg.Fields = make(map[string]*fieldConfig)
 
 	f, ok := ref.Type().FieldByName(fieldName)
