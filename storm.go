@@ -128,6 +128,9 @@ type DB struct {
 
 	// kept has the records that stay in memory (see Keeper).
 	kept *keptRecords
+
+	// ready is what is done before anybody asks (see KeepReady).
+	ready readies
 }
 
 // NativeDB returns the underlying bbolt database.
@@ -163,6 +166,8 @@ func (s *DB) cleanupOwned() {
 // For a borrowed database (opened via UseDB), Close returns nil and does not
 // close the underlying bbolt database. The caller retains ownership.
 //
+// Both stop what KeepReady does, and wait for a work that goes on.
+//
 // If the receiver is nil or the underlying bbolt database is nil, Close returns
 // ErrNilParam without panicking.
 func (s *DB) Close() error {
@@ -172,6 +177,7 @@ func (s *DB) Close() error {
 	if s.bolt == nil {
 		return wrapError("close", ErrNilParam)
 	}
+	s.ready.close()
 	if !s.boltOwned {
 		return nil
 	}

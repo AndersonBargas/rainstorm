@@ -47,6 +47,7 @@ func (n *node) changed(bucket *bolt.Bucket, bucketName string, id []byte) error 
 	}
 	revision, err := bucket.NextSequence()
 	if err == nil {
+		n.s.ready.write(bucket.Tx(), n.place(bucketName))
 		n.s.kept.note(func() string { return n.place(bucketName) }, revision, id)
 	}
 	return err
@@ -70,6 +71,7 @@ func (n *node) dropping(tx *bolt.Tx, bucketName string) error {
 	if err != nil {
 		return err
 	}
+	n.s.ready.write(tx, place)
 	n.s.kept.dropped(place, last)
 	return dropped.Put([]byte(place), binary.BigEndian.AppendUint64(nil, last))
 }
@@ -134,6 +136,7 @@ func (n *node) Revision(ctx context.Context, data any) (uint64, error) {
 	}
 	var revision uint64
 	err = n.readTx(ctx, func(tx *bolt.Tx) error {
+		n.s.ready.read(tx, place)
 		if bucket := n.getBucket(tx, name); bucket != nil {
 			revision = bucket.Sequence()
 		}

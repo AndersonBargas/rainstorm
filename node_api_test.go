@@ -92,7 +92,11 @@ func containsBboltType(typ reflect.Type, bboltPkg string) bool {
 			}
 		case reflect.Struct:
 			for i := 0; i < typ.NumField(); i++ {
-				if visit(typ.Field(i).Type) {
+				f := typ.Field(i)
+				if !f.IsExported() && !f.Anonymous {
+					continue // who uses the type cannot reach it
+				}
+				if visit(f.Type) {
 					return true
 				}
 			}

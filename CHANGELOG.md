@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.7.0] — Unreleased
+
+### Added
+
+- **`KeepReady`**: does a piece of work, such as to ask for `Kept`, when the database was opened and
+  after each commit that changed what it read. So nobody waits because they are the first to ask. It
+  runs in the background, and who writes does not wait for it.
+- **`KeptMemory`**: how much memory the records of `Kept` take, and the limit.
+
 ## [6.6.0] — Unreleased
 
 ### Added
