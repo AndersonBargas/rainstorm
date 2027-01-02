@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.6.0] — Unreleased
+
+### Added
+
+- **`KeepColumns`**: the fields of records in memory as columns, to count, filter, join and find the
+  first ones over all of them. They follow the records of `Kept` and work out only what changed. With
+  80,000 records, an answer right after a change takes about 1 to 2 ms. Nothing is stored in the file.
+
 ## [6.5.0] — Unreleased
 
 ### Added
