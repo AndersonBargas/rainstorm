@@ -611,6 +611,41 @@ for _, p := range people {
 - Writes through `NativeDB` are not noticed, as with revisions. The ones of a node of `Attach` are.
 - Only one `DB` may write to the file, also with `UseDB`.
 
+## Columns: counting, joining, and filtering in memory
+
+`KeepColumns` turns records that are in memory on their side, one list of numbers for each field, so
+that totals and filters over all of them take about a millisecond. After a change it works out only
+what is about the records that changed:
+
+```go
+keys := rainstorm.NewKeys() // shared by the Columns that join each other
+
+id := func(k *rainstorm.KeptRecord) string { return k.ID }
+people := rainstorm.KeepColumns(keys, id, func(k *rainstorm.KeptRecord, field string) any {
+	return k.Value.(Person).Get(field) // a text, a number, a boolean, or nil for no value
+}, "team") // the fields that hold the ID of another record
+teams := rainstorm.KeepColumns(keys, id, teamField)
+
+// Each time that somebody asks, with what Kept gave in their transaction:
+p, t := people.Of(keptPeople), teams.Of(keptTeams)
+
+inBrazil := p.Join("team", t).In(t.Where("country", func(v any) bool { return v == "BR" }))
+perLevel := p.Count("level", inBrazil)
+fmt.Println(perLevel.Of("senior"))
+
+for _, row := range p.First(100, inBrazil, rainstorm.By{Field: "name", Compare: byText}) {
+	fmt.Println(keptPeople[row].ID)
+}
+```
+
+- The answers are those of the list that is given, so each transaction gets what it sees.
+- Nothing is stored in the file, and writes do not get slower. The first answer after opening reads
+  each field that it needs once.
+- Records that are equal with `==` are taken to hold the same values. `Kept` gives the same address
+  while a record does not change, and the list must be in the order of the IDs, as it is there.
+- `Size` tells about how much memory they take. `KeepMemory` does not count it. IDs that are gone stay in the
+  `Keys` until you let go of them.
+
 ## Context and cancellation
 
 Database open, CRUD, finder, query, scanner, KV, and managed-transaction paths accept `context.Context`; passing nil to those context-aware operations returns an error matching `ErrNilContext`. `Close` and `NativeDB` are lifecycle/escape-hatch exceptions.
