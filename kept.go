@@ -55,6 +55,14 @@ func KeepMemory(bytes int) OpenOption {
 	}
 }
 
+// KeptMemory is about how many bytes the records of Kept take now, and the limit of
+// KeepMemory. Who loads much at once can see whether the next would push out the first.
+func (s *DB) KeptMemory() (used, limit int) {
+	s.kept.mu.Lock()
+	defer s.kept.mu.Unlock()
+	return s.kept.used, s.kept.limit
+}
+
 // keptRecords are the records in memory.
 //
 // Nothing of a transaction that was not committed gets in: only read transactions add to
@@ -240,6 +248,7 @@ func (n *node) Kept(ctx context.Context, data any, as string, make func(id strin
 	}
 	var out []*KeptRecord
 	err = n.readTx(ctx, func(tx *bolt.Tx) error {
+		n.s.ready.read(tx, place)
 		bucket := n.getBucket(tx, name)
 		if bucket == nil {
 			return nil

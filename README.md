@@ -688,6 +688,33 @@ for _, row := range p.First(100, inBrazil, rainstorm.By{Field: "name", Compare: 
 - `Size` tells about how much memory they take. `KeepMemory` does not count it. IDs that are gone stay in the
   `Keys` until you let go of them.
 
+## Ready before anybody asks
+
+`Kept` reads when somebody asks. `KeepReady` does it before: once now, such as right after `Open`, and
+again after each commit that changed something that the work read:
+
+```go
+ready, err := db.KeepReady(func(ctx context.Context, tx rainstorm.Node) error {
+	people, err := tx.Kept(ctx, &User{}, "row", makeRow)
+	if err != nil {
+		return err
+	}
+	columns.Of(people) // and whatever else is made of them
+	return nil
+})
+```
+
+- It does not wait for the work, and neither does who writes. `ready.Wait(ctx)` waits until everything
+  that was committed is followed.
+- Who asks in the meantime never gets a part. `Kept` waits for who is reading the same records, and
+  gives what its own transaction sees.
+- The work is done after a commit to a bucket that it asked `Kept` or `Revision` of. Several commits
+  are followed by one work, and it rests for as long as it worked.
+- `ready.Again()` is for another reason to do it, and `ready.Stop()` ends it. `Close` ends all of them.
+- `KeptMemory` tells how much memory is taken, so that who loads much can stop before `KeepMemory`
+  pushes out the first.
+- `NativeKeepReady` gives the transaction of bbolt, for `Attach`.
+
 ## Context and cancellation
 
 Database open, CRUD, finder, query, scanner, KV, and managed-transaction paths accept `context.Context`; passing nil to those context-aware operations returns an error matching `ErrNilContext`. `Close` and `NativeDB` are lifecycle/escape-hatch exceptions.
