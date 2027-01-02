@@ -143,7 +143,10 @@ func (n *node) unsearchable(column *bolt.Bucket, t reflect.Type) bool {
 // makes the index of all of them, and until then each search reads the records.
 func (n *node) readableIndex(ctx context.Context, bucket *bolt.Bucket, cfg *structConfig, fieldName string) (index.Index, error) {
 	kind := cfg.Fields[fieldName].Index
-	if bucket.Bucket([]byte(indexPrefix+fieldName)) != nil || !hasRecords(bucket) {
+	if bucket.Bucket([]byte(indexPrefix+fieldName)) != nil {
+		return existingIndex(ctx, bucket, kind, fieldName)
+	}
+	if !hasRecords(bucket) {
 		return getIndex(bucket, kind, fieldName)
 	}
 	if !bucket.Writable() {
@@ -259,6 +262,7 @@ func (n *node) writing(tx *bolt.Tx, bucketName string) {
 // eachValue gives what the records have in a field, except for zero values, which are
 // not indexed.
 func (n *node) eachValue(ctx context.Context, bucket *bolt.Bucket, t reflect.Type, fieldName string, fn func(sealedEntry) error) error {
+	_, own := t.FieldByName(fieldName)
 	c := bucket.Cursor()
 	for id, raw := c.First(); id != nil; id, raw = c.Next() {
 		if err := checkContext(ctx); err != nil {
@@ -271,12 +275,18 @@ func (n *node) eachValue(ctx context.Context, bucket *bolt.Bucket, t reflect.Typ
 		if err := n.codec.Unmarshal(raw, record.Addr().Interface()); err != nil {
 			return err
 		}
-		one, err := extractSingleField(&record, fieldName)
+		var one *structConfig
+		var err error
+		if own {
+			one, err = extractSingleField(&record, fieldName)
+		} else { // in an inline structure
+			one, err = extract(&record)
+		}
 		if err != nil {
 			return err
 		}
 		field := one.Fields[fieldName]
-		if field.IsZero {
+		if field == nil || field.IsZero {
 			continue
 		}
 		value, err := toBytes(field.Value.Interface(), n.codec)
