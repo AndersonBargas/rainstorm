@@ -54,6 +54,10 @@ var (
 	// ErrDifferentCodec is returned when using a codec different than the first codec used with the bucket.
 	ErrDifferentCodec = errors.New("the selected codec is incompatible with this bucket")
 
+	// ErrBadOrder is returned when the fields of an ordered index are not there, or
+	// have no order.
+	ErrBadOrder = errors.New("bad ordered index")
+
 	// ErrSealerNeeded is returned when EncryptIndexes is used with a codec that does
 	// not encrypt.
 	ErrSealerNeeded = errors.New("encrypted indexes need a codec that is a codec.Sealer")

@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.5.0] — Unreleased
+
+### Added
+
+- **Ordered indexes**, of several fields: `with=Name+ID` in the tag of a field. They give a list in
+  its order, a page at a time, and the records with some values in the order of others. With 80,000
+  records, 100 of them in order take about 0.5 ms, and sorting them all about 500 ms.
+  `Find`, `One`, `Range` and `AllByIndex` use them by name, such as `Group+Name`, with
+  `rainstorm.Values`.
+- **`Node.IDs`**: the IDs of records by an index, in its order, without reading the records. A type of
+  your own that implements `Node` or `Finder` needs the new method.
+
 ## [6.4.0] — Unreleased
 
 ### Added

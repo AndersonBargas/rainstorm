@@ -59,8 +59,23 @@ const (
 // changesKept is how many changes of a small column are known by ID.
 var changesKept = 4096
 
-// index returns the index of a field.
+// index returns the index of a field, or an ordered index. In a transaction that can
+// write it makes the index if it is not there, or is not right.
 func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string, cfg *structConfig, fieldName string) (index.Index, error) {
+	idx, err := n.openIndex(ctx, bucket, bucketName, cfg, fieldName)
+	if o := cfg.Fields[fieldName].ordered; err == nil && o != nil && bucket.Writable() {
+		name := indexPrefix + fieldName
+		if n.s.encryptIndexes {
+			name = sealedPrefix + fieldName
+		}
+		if !o.current(bucket, name) {
+			err = stampOf(bucket, name).SetSequence(o.stamp(bucket))
+		}
+	}
+	return idx, err
+}
+
+func (n *node) openIndex(ctx context.Context, bucket *bolt.Bucket, bucketName string, cfg *structConfig, fieldName string) (index.Index, error) {
 	kind := cfg.Fields[fieldName].Index
 	if kind == tagID {
 		return getIndex(bucket, kind, fieldName)
@@ -83,7 +98,12 @@ func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string
 		columns: n.s.sealed,
 		unique:  kind == tagUniqueIdx,
 	}
-	stale := x.column != nil && n.unsearchable(x.column, cfg.Fields[fieldName].Value.Type())
+	stale := false
+	if o := cfg.Fields[fieldName].ordered; x.column != nil && o != nil {
+		stale = !o.current(bucket, string(name))
+	} else if x.column != nil {
+		stale = n.unsearchable(x.column, cfg.Fields[fieldName].Value.Type())
+	}
 	if x.column == nil || stale {
 		records := hasRecords(bucket)
 		if !bucket.Writable() {
@@ -143,8 +163,17 @@ func (n *node) unsearchable(column *bolt.Bucket, t reflect.Type) bool {
 // makes the index of all of them, and until then each search reads the records.
 func (n *node) readableIndex(ctx context.Context, bucket *bolt.Bucket, cfg *structConfig, fieldName string) (index.Index, error) {
 	kind := cfg.Fields[fieldName].Index
-	if bucket.Bucket([]byte(indexPrefix+fieldName)) != nil {
-		return existingIndex(ctx, bucket, kind, fieldName)
+	if name := []byte(indexPrefix + fieldName); bucket.Bucket(name) != nil {
+		if o := cfg.Fields[fieldName].ordered; o == nil || o.current(bucket, string(name)) {
+			return existingIndex(ctx, bucket, kind, fieldName)
+		}
+		if bucket.Writable() {
+			if err := bucket.DeleteBucket(name); err != nil {
+				return nil, err
+			}
+		} else if !hasRecords(bucket) {
+			return nil, index.ErrNotFound
+		}
 	}
 	if !hasRecords(bucket) {
 		return getIndex(bucket, kind, fieldName)
@@ -289,7 +318,7 @@ func (n *node) eachValue(ctx context.Context, bucket *bolt.Bucket, t reflect.Typ
 		if field == nil || field.IsZero {
 			continue
 		}
-		value, err := toBytes(field.Value.Interface(), n.codec)
+		value, err := field.bytesOf(n.codec)
 		if err != nil {
 			return err
 		}
@@ -348,7 +377,7 @@ func (n *node) createIndexes(bucket *bolt.Bucket, cfg *structConfig) error {
 			return err
 		}
 	}
-	return nil
+	return stampOrdered(bucket, cfg.Type)
 }
 
 func (n *node) columnPlace(bucketName, fieldName string) string {

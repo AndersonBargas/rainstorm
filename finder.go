@@ -37,6 +37,11 @@ type Finder interface {
 	// Prefix returns one or more records whose given field starts with the specified prefix.
 	Prefix(ctx context.Context, fieldName string, prefix string, to any, options ...FindOption) error
 
+	// IDs gets the IDs of records by an index, in its order, without reading the
+	// records. An ID is as in KeptRecord. With a nil value it gets all that are in the
+	// index, and no error when there is none. data is a structure of the type.
+	IDs(ctx context.Context, data any, fieldName string, value any, options ...FindOption) ([]string, error)
+
 	// Count counts all the records of a bucket
 	Count(ctx context.Context, data any) (int, error)
 }
@@ -104,7 +109,7 @@ func (n *node) One(ctx context.Context, fieldName string, value any, to any) err
 		return wrapError("one", sink.flush(ctx))
 	}
 
-	val, err := toBytes(value, n.codec)
+	val, last, err := n.seek(field, value)
 	if err != nil {
 		return wrapError("one", err)
 	}
@@ -114,11 +119,11 @@ func (n *node) One(ctx context.Context, fieldName string, value any, to any) err
 	}
 
 	return wrapError("one", n.readTx(ctx, func(tx *bolt.Tx) error {
-		return n.one(ctx, tx, bucketName, fieldName, cfg, to, val, field.IsID)
+		return n.one(ctx, tx, bucketName, fieldName, cfg, to, val, last, field.IsID)
 	}))
 }
 
-func (n *node) one(ctx context.Context, tx *bolt.Tx, bucketName, fieldName string, cfg *structConfig, to interface{}, val []byte, skipIndex bool) error {
+func (n *node) one(ctx context.Context, tx *bolt.Tx, bucketName, fieldName string, cfg *structConfig, to interface{}, val, last []byte, skipIndex bool) error {
 	if err := checkContext(ctx); err != nil {
 		return err
 	}
@@ -147,6 +152,9 @@ func (n *node) one(ctx context.Context, tx *bolt.Tx, bucketName, fieldName strin
 		}
 
 		var gErr error
+		if cfg.Fields[fieldName].ordered != nil {
+			idx = leading{idx, last}
+		}
 		id, gErr = idx.Get(ctx, val)
 		if gErr != nil {
 			return gErr
@@ -223,7 +231,7 @@ func (n *node) Find(ctx context.Context, fieldName string, value any, to any, op
 	}
 
 	field, ok := cfg.Fields[fieldName]
-	if !ok || (!field.IsID && (field.Index == "" || value == nil)) {
+	if !ok || (!field.IsID && (field.Index == "" || value == nil && field.ordered == nil)) {
 		query := newQuery(n, q.Eq(fieldName, value))
 		query.Skip(opts.Skip).Limit(opts.Limit)
 
@@ -242,7 +250,7 @@ func (n *node) Find(ctx context.Context, fieldName string, value any, to any, op
 		return wrapError("find", sink.flush(ctx))
 	}
 
-	val, err := toBytes(value, n.codec)
+	val, last, err := n.seek(field, value)
 	if err != nil {
 		return wrapError("find", err)
 	}
@@ -252,11 +260,11 @@ func (n *node) Find(ctx context.Context, fieldName string, value any, to any, op
 	}
 
 	return wrapError("find", n.readTx(ctx, func(tx *bolt.Tx) error {
-		return n.find(ctx, tx, bucketName, fieldName, cfg, sink, val, opts)
+		return n.find(ctx, tx, bucketName, fieldName, cfg, sink, val, last, opts)
 	}))
 }
 
-func (n *node) find(ctx context.Context, tx *bolt.Tx, bucketName, fieldName string, cfg *structConfig, sink *listSink, val []byte, opts *index.Options) error {
+func (n *node) find(ctx context.Context, tx *bolt.Tx, bucketName, fieldName string, cfg *structConfig, sink *listSink, val, last []byte, opts *index.Options) error {
 	if err := checkContext(ctx); err != nil {
 		return err
 	}
@@ -279,6 +287,9 @@ func (n *node) find(ctx context.Context, tx *bolt.Tx, bucketName, fieldName stri
 		return err
 	}
 
+	if cfg.Fields[fieldName].ordered != nil {
+		idx = leading{idx, last}
+	}
 	list, err := idx.All(ctx, val, opts)
 	if err != nil {
 		if errors.Is(err, index.ErrNotFound) {
@@ -534,7 +545,7 @@ func (n *node) Range(ctx context.Context, fieldName string, min any, max any, to
 		return wrapError("range", sink.flush(ctx))
 	}
 
-	mn, err := toBytes(min, n.codec)
+	mn, _, err := n.seek(field, min)
 	if err != nil {
 		return wrapError("range", err)
 	}
@@ -543,7 +554,7 @@ func (n *node) Range(ctx context.Context, fieldName string, min any, max any, to
 		return wrapError("range", err)
 	}
 
-	mx, err := toBytes(max, n.codec)
+	_, mx, err := n.seek(field, max)
 	if err != nil {
 		return wrapError("range", err)
 	}
@@ -677,6 +688,9 @@ func (n *node) Prefix(ctx context.Context, fieldName string, prefix string, to a
 		return wrapError("prefix", sink.flush(ctx))
 	}
 
+	if field.ordered != nil { // its values are not text
+		return wrapError("prefix", ErrIncompatibleValue)
+	}
 	prfx, err := toBytes(prefix, n.codec)
 	if err != nil {
 		return wrapError("prefix", err)

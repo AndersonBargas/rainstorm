@@ -17,6 +17,7 @@ Rainstorm is a simple and powerful toolkit for [BoltDB](https://github.com/etcd-
   - [Save](#save)
   - [Fetch by ID or field](#fetch-by-id-or-field)
   - [Fetch multiple records](#fetch-multiple-records)
+  - [Ordered indexes](#ordered-indexes)
   - [Query API](#query-api)
   - [Update](#update)
   - [Delete](#delete)
@@ -143,6 +144,7 @@ type User struct {
 | `increment`  | Auto-increments integer fields. `increment=100` sets a starting value. |
 | `index`      | Creates a list index for the field. |
 | `unique`     | Creates a unique index for the field. |
+| `with=`      | Creates an [ordered index](#ordered-indexes) of this field and the ones named, as in `with=Name+ID`. |
 | `inline`     | Flattens an embedded struct into the parent. |
 
 All tags belong to the `rainstorm` struct-tag namespace: `` `rainstorm:"id,increment"` ``.
@@ -321,6 +323,46 @@ Pagination is available via `FindOption`:
 err := db.Find(ctx, "Group", "staff", &users, rainstorm.Limit(10), rainstorm.Skip(5))
 err = db.All(ctx, &users, rainstorm.Limit(10), rainstorm.Skip(5), rainstorm.Reverse())
 ```
+
+### Ordered indexes
+
+An ordered index has several fields: it is sorted by the first, then by the second, and so on. It
+gives a list in its order, a page at a time, without reading or sorting the rest:
+
+```go
+type User struct {
+	ID    string
+	Group string `rainstorm:"with=Name"` // the index Group+Name
+	Name  string `rainstorm:"with=ID"`   // the index Name+ID
+}
+
+// The third page of all users, by name
+err := db.AllByIndex(ctx, "Name+ID", &users, rainstorm.Skip(200), rainstorm.Limit(100))
+
+// The users of a group, by name
+err = db.Find(ctx, "Group+Name", rainstorm.Values{"staff"}, &users)
+
+// From a name on, in a group
+err = db.Range(ctx, "Group+Name", rainstorm.Values{"staff", "J"}, rainstorm.Values{"staff"}, &users)
+
+// Only the IDs, such as to count them
+ids, err := db.IDs(ctx, &User{}, "Group+Name", rainstorm.Values{"staff"})
+```
+
+`Values` has the values of the first fields, one or more. A field can have several `with=`, and
+`index` or `unique` besides them.
+
+- **Every record is in it**, also with empty fields. The index of one field leaves empty values out.
+- **Text sorts byte by byte**, so `Ana` comes before `Ana Maria`, and `Z` before `a`. Records with the
+  same values are in the order of their IDs. `Reverse` turns all of it around.
+- The fields can be text, `[]byte`, numbers, booleans, `time.Time`, and pointers to them. A nil
+  pointer comes first.
+- The next write of the type makes the index of the records that are there already, and until then a
+  search reads them. That write takes longer.
+- A program with a version before 6.5.0 does not keep the index right. That is noticed: searches
+  then read the records, and the next write makes the index again. Changes to the bucket through
+  `NativeDB` are not noticed.
+- `EncryptIndexes` encrypts it too.
 
 ### Query API
 
