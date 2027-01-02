@@ -136,7 +136,7 @@ func TestOrderedIndexAgreesWithSorting(t *testing.T) {
 						at.Name = s.Name
 						next[s.ID] = at
 					case r.Intn(4) == 0:
-						b := saleBefore(saleBefore{s.ID, s.Shop, s.Name, s.Day, s.Price})
+						b := saleBefore(s)
 						require.NoError(t, tx.Save(t.Context(), &b))
 						next[s.ID] = s
 					default:

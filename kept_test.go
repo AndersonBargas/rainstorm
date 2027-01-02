@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 type keptThing struct {
@@ -145,7 +146,7 @@ func TestKeptFollowsEveryHistory(t *testing.T) {
 						}
 					case 3:
 						if random.IntN(3) == 0 {
-							if err := tx.Drop(ctx, "things"); err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, bolt.ErrBucketNotFound) { //nolint:staticcheck
+							if err := tx.Drop(ctx, "things"); err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, berrors.ErrBucketNotFound) {
 								return err
 							}
 						}
@@ -278,8 +279,10 @@ func TestKeptMemory(t *testing.T) {
 
 	for _, limit := range []int{0, record - 1} {
 		db = open(limit)
-		if read(db, "a") != 10 || read(db, "a") != 10 {
-			t.Errorf("limit %d: kept", limit)
+		for range 2 {
+			if read(db, "a") != 10 {
+				t.Errorf("limit %d: kept", limit)
+			}
 		}
 		if len(db.kept.places) != 0 {
 			t.Errorf("limit %d: %d places", limit, len(db.kept.places))
