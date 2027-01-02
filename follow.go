@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 
 	"github.com/AndersonBargas/rainstorm/v6/codec"
 	"github.com/AndersonBargas/rainstorm/v6/index"
@@ -19,34 +18,31 @@ import (
 // follow makes the indexes that the type of cfg does not declare follow what happens to
 // the record id. record is its new content, or not valid when the record is deleted.
 func (n *node) follow(ctx context.Context, bucket *bolt.Bucket, bucketName string, cfg *structConfig, id []byte, record reflect.Value) error {
-	var names []string
-	c := bucket.Cursor()
-	for k, v := c.Seek([]byte(indexPrefix)); bytes.HasPrefix(k, []byte(indexPrefix)); k, v = c.Next() {
-		if v == nil {
-			names = append(names, string(k))
-		}
-	}
-	for _, name := range names {
+	if err := eachIndex(bucket, func(name, fieldName string, sealed bool) error {
 		if err := checkContext(ctx); err != nil {
 			return err
 		}
-		fieldName, sealed := strings.CutPrefix(name, sealedPrefix)
-		if !sealed {
-			fieldName = strings.TrimPrefix(name, indexPrefix)
-		}
 		if f := cfg.Fields[fieldName]; f != nil && (f.Index == tagIdx || f.Index == tagUniqueIdx) {
-			continue
+			return nil
 		}
-		if err := n.followOne(ctx, bucket, bucketName, name, fieldName, sealed, id, record); err != nil {
-			return err
-		}
+		return n.followOne(ctx, bucket, bucketName, name, fieldName, sealed, id, cfg.Type, record)
+	}); err != nil {
+		return err
 	}
 	return checkContext(ctx)
 }
 
-func (n *node) followOne(ctx context.Context, bucket *bolt.Bucket, bucketName, name, fieldName string, sealed bool, id []byte, record reflect.Value) error {
+func (n *node) followOne(ctx context.Context, bucket *bolt.Bucket, bucketName, name, fieldName string, sealed bool, id []byte, t reflect.Type, record reflect.Value) error {
 	var field reflect.Value
-	if record.IsValid() {
+	if isOrdered(fieldName) {
+		o, err := orderedOf(t, fieldName)
+		if err != nil || !o.current(bucket, name) {
+			return bucket.DeleteBucket([]byte(name)) // and who declares it makes it again
+		}
+		if record.IsValid() {
+			field = reflect.ValueOf(o.value(record))
+		}
+	} else if record.IsValid() {
 		var nested bool
 		if field, nested = fieldOf(record, fieldName); nested {
 			// What the index has of this record is not known. The next write of a

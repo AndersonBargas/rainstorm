@@ -289,11 +289,8 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 		return err
 	}
 
-	for fieldName, fieldCfg := range cfg.Fields {
-		if err := checkContext(ctx); err != nil {
-			return err
-		}
-
+	// First all numbers that the record gets: an ordered index has several fields.
+	for _, fieldCfg := range cfg.Fields {
 		if !update && !fieldCfg.IsID && fieldCfg.Increment && fieldCfg.IsInteger && fieldCfg.IsZero {
 			err = meta.increment(fieldCfg)
 			if err != nil {
@@ -302,6 +299,12 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 			if err := checkContext(ctx); err != nil {
 				return err
 			}
+		}
+	}
+
+	for fieldName, fieldCfg := range cfg.Fields {
+		if err := checkContext(ctx); err != nil {
+			return err
 		}
 
 		if fieldCfg.Index == "" {
@@ -331,7 +334,7 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 			continue
 		}
 
-		value, err := toBytes(fieldCfg.Value.Interface(), n.codec)
+		value, err := fieldCfg.bytesOf(n.codec)
 		if err != nil {
 			return err
 		}
@@ -391,6 +394,9 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 		return err
 	}
 	if err := n.changed(bucket, cfg.Name, id); err != nil {
+		return err
+	}
+	if err := stampOrdered(bucket, cfg.Type); err != nil {
 		return err
 	}
 	return checkContext(ctx)
@@ -689,6 +695,9 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 		return err
 	}
 	if err := n.changed(bucket, cfg.Name, id); err != nil {
+		return err
+	}
+	if err := stampOrdered(bucket, cfg.Type); err != nil {
 		return err
 	}
 	return checkContext(ctx)
