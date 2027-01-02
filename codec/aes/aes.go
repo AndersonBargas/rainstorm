@@ -15,7 +15,10 @@ import (
 
 const name = "aes-"
 
-var _ codec.Sealer = (*AES)(nil)
+var (
+	_ codec.Sealer       = (*AES)(nil)
+	_ codec.KeyMarshaler = (*AES)(nil)
+)
 
 // AES is an Codec that encrypts the data and uses a sub marshaller to actually serialize the data
 type AES struct {
@@ -56,6 +59,15 @@ func (c *AES) Marshal(v interface{}) ([]byte, error) {
 	}
 
 	return c.Seal(data, nil)
+}
+
+// MarshalKey encodes a key or an indexed value with the inner codec, without encrypting
+// it: encrypted twice, the same value gives different bytes and is never found.
+func (c *AES) MarshalKey(v interface{}) ([]byte, error) {
+	if inner, ok := c.subMarshaller.(codec.KeyMarshaler); ok {
+		return inner.MarshalKey(v)
+	}
+	return c.subMarshaller.Marshal(v)
 }
 
 // Unmarshal unmarshals the given encrypted byte array to the given type

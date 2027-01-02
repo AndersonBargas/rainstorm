@@ -50,6 +50,10 @@ func EncryptIndexes() OpenOption {
 const (
 	sealedPrefix     = indexPrefix + "#"
 	generationBucket = "__rainstorm_generation"
+	// keysKey is in the generation of the columns whose values come from
+	// codec.KeyMarshaler. Before it, numbers with decimals, booleans, and other values
+	// that the codec encodes were encrypted twice, and no search found them.
+	keysKey = "keys"
 )
 
 // changesKept is how many changes of a small column are known by ID.
@@ -79,7 +83,8 @@ func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string
 		columns: n.s.sealed,
 		unique:  kind == tagUniqueIdx,
 	}
-	if x.column == nil {
+	stale := x.column != nil && n.unsearchable(x.column, cfg.Fields[fieldName].Value.Type())
+	if x.column == nil || stale {
 		records := hasRecords(bucket)
 		if !bucket.Writable() {
 			if !records {
@@ -93,6 +98,11 @@ func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string
 				})
 			}
 			return x, nil
+		}
+		if stale {
+			if err := bucket.DeleteBucket(name); err != nil {
+				return nil, err
+			}
 		}
 		if err := n.createColumn(bucket, x.place, fieldName); err != nil {
 			return nil, err
@@ -116,6 +126,16 @@ func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string
 		return x, nil
 	}
 	return x, x.find()
+}
+
+// unsearchable reports whether a column is from before keysKey and has values that it
+// matters for. It is made again as if it was not there.
+func (n *node) unsearchable(column *bolt.Bucket, t reflect.Type) bool {
+	if _, ok := n.codec.(codec.KeyMarshaler); !ok || !encodedByCodec(t) {
+		return false
+	}
+	generation := column.Bucket([]byte(generationBucket))
+	return generation != nil && generation.Get([]byte(keysKey)) == nil
 }
 
 // readableIndex returns the index of a field in a database that does not encrypt them.
@@ -293,6 +313,9 @@ func (n *node) createColumn(bucket *bolt.Bucket, place, fieldName string) error 
 	}
 	id := rand.Text()
 	if err := generation.Put([]byte("id"), []byte(id)); err != nil {
+		return err
+	}
+	if err := generation.Put([]byte(keysKey), []byte{1}); err != nil {
 		return err
 	}
 	n.s.sealed.born(bucket.Tx(), place, id)

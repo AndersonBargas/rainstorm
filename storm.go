@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/AndersonBargas/rainstorm/v6/codec"
@@ -197,7 +198,8 @@ func (s *DB) checkVersion(ctx context.Context) error {
 }
 
 // toBytes turns an interface into a slice of bytes
-func toBytes(key interface{}, codec codec.MarshalUnmarshaler) ([]byte, error) {
+// toBytes encodes an ID, a key, or an indexed value.
+func toBytes(key interface{}, c codec.MarshalUnmarshaler) ([]byte, error) {
 	if key == nil {
 		return nil, nil
 	}
@@ -213,8 +215,20 @@ func toBytes(key interface{}, codec codec.MarshalUnmarshaler) ([]byte, error) {
 	case int8, int16, int32, int64, uint8, uint16, uint32, uint64:
 		return numbertob(t)
 	default:
-		return codec.Marshal(key)
+		if c, ok := c.(codec.KeyMarshaler); ok {
+			return c.MarshalKey(key)
+		}
+		return c.Marshal(key)
 	}
+}
+
+// encodedByCodec reports whether toBytes leaves the values of a type to the codec.
+func encodedByCodec(t reflect.Type) bool {
+	switch reflect.Zero(t).Interface().(type) {
+	case []byte, string, int, uint, int8, int16, int32, int64, uint8, uint16, uint32, uint64:
+		return false
+	}
+	return true
 }
 
 func numbertob(v interface{}) ([]byte, error) {

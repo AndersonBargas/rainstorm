@@ -742,7 +742,8 @@ db, err := rainstorm.Open(ctx, "my.db", rainstorm.Codec(aesCodec), rainstorm.Enc
   option off, call `ReIndex` for each type.
 - Only one `DB` may have the file open for writing, also through `UseDB`.
 
-A codec of your own works too when it is a `codec.Sealer`.
+A codec of your own works too when it is a `codec.Sealer`. Make it a `codec.KeyMarshaler` too if you
+index fields that are not strings, `[]byte`, or integers.
 
 ### Custom codecs
 

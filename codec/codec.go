@@ -21,3 +21,13 @@ type Sealer interface {
 	// anything else.
 	Open(sealed, context []byte) ([]byte, error)
 }
+
+// KeyMarshaler is a codec that encodes a value in another way when it is a key or an
+// indexed value. Those are found by comparing bytes, so the same value must always
+// give the same ones. A codec whose Marshal does not do that, as one that encrypts,
+// needs it.
+type KeyMarshaler interface {
+	MarshalUnmarshaler
+	// MarshalKey encodes v. Equal values give equal bytes.
+	MarshalKey(v interface{}) ([]byte, error)
+}
