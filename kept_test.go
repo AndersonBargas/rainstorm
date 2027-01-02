@@ -280,8 +280,8 @@ func TestKeptMemory(t *testing.T) {
 	for _, limit := range []int{0, record - 1} {
 		db = open(limit)
 		for range 2 {
-			if read(db, "a") != 10 {
-				t.Errorf("limit %d: kept", limit)
+			if got := read(db, "a"); got != 10 {
+				t.Errorf("limit %d: read %d, want all 10 each time", limit, got)
 			}
 		}
 		if len(db.kept.places) != 0 {
