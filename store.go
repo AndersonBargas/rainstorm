@@ -374,7 +374,7 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 		}
 	}
 
-	if err := checkContext(ctx); err != nil {
+	if err := n.follow(ctx, bucket, cfg.Name, cfg, id, reflect.Indirect(reflect.ValueOf(data))); err != nil {
 		return err
 	}
 
@@ -401,6 +401,9 @@ func isIndexed(ctx context.Context, idx index.Index, value []byte, id []byte) (b
 	// A list index can hold many IDs for the same value: look the pair up by its
 	// key instead of reading them all. Distinct pairs can build the same key when
 	// they contain the separator, so the stored ID must match too.
+	if u, ok := idx.(uniqueList); ok {
+		idx = u.ListIndex
+	}
 	if list, ok := idx.(*index.ListIndex); ok {
 		return bytes.Equal(list.IndexBucket.Get(internal.ListIndexKey(value, id)), id), nil
 	}
@@ -525,7 +528,18 @@ func (n *node) update(ctx context.Context, data interface{}, fn func(*reflect.Va
 			return err
 		}
 
-		return n.save(ctx, tx, cfg, current.Interface(), true)
+		// What is indexed is what is saved, and not what data has besides the change.
+		saved, err := extract(&current)
+		if err != nil {
+			return err
+		}
+		saved.Name = cfg.Name
+		for name, field := range saved.Fields {
+			if given := cfg.Fields[name]; given != nil {
+				field.ForceUpdate = given.ForceUpdate
+			}
+		}
+		return n.save(ctx, tx, saved, current.Interface(), true)
 	})
 }
 
@@ -668,6 +682,9 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 		return err
 	}
 
+	if err := n.follow(ctx, bucket, cfg.Name, cfg, id, reflect.Value{}); err != nil {
+		return err
+	}
 	if err := bucket.Delete(id); err != nil {
 		return err
 	}

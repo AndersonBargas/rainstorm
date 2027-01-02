@@ -17,6 +17,21 @@
     `ErrAlreadyExists` and nothing is changed. Use `index` in the place of `unique` in the tag,
     give one of them another value, and put `unique` back.
 
+- **Types with different tags that write to the same bucket**, such as two versions of a
+  program. A write did not touch the indexes that its own type does not declare. `Find` then
+  missed records, and gave others whose value had changed. The same happened to a field that
+  lost its `index` and got it back. Now every save, update and delete keeps all indexes of the
+  bucket right.
+  - A type without `unique` may repeat a value. The type that has it can still save its other
+    records, and gets `ErrAlreadyExists` only for a value that another record has.
+  - A field can change between `index` and `unique` without a `ReIndex`.
+  - An index that an earlier version left behind is not noticed: run `ReIndex` once for a type
+    whose tags changed, or that programs with other tags wrote to.
+- **`UpdateField`** indexed the other fields as they were in the structure that it was given, and
+  not as they are in the record.
+- **A field of an `inline` structure that gets its index when there are records already.** Writes of
+  the type failed with `field not found`.
+
 ### Added
 
 - **`codec.KeyMarshaler`**, which the AES codec implements: how a codec encodes keys and indexed
