@@ -98,6 +98,9 @@ type Options struct {
 	// Whether the indexes are encrypted
 	encryptIndexes bool
 
+	// How many bytes the records of Kept may take in memory
+	keepMemory int
+
 	// Path of the database file
 	path string
 

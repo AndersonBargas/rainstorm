@@ -38,14 +38,17 @@ func (n *node) place(bucketName string) string {
 	return placeOf(append(slices.Clone(n.rootBucket), bucketName))
 }
 
-// changed gives a bucket its next revision, after a key was saved or deleted in it.
-func (n *node) changed(bucket *bolt.Bucket, bucketName string) error {
+// changed gives a bucket its next revision, after the key id was saved or deleted in it.
+func (n *node) changed(bucket *bolt.Bucket, bucketName string, id []byte) error {
 	if bucket.Sequence() == 0 {
 		if err := bucket.SetSequence(droppedAt(bucket.Tx(), n.place(bucketName))); err != nil {
 			return err
 		}
 	}
-	_, err := bucket.NextSequence()
+	revision, err := bucket.NextSequence()
+	if err == nil {
+		n.s.kept.note(func() string { return n.place(bucketName) }, revision, id)
+	}
 	return err
 }
 
@@ -67,6 +70,7 @@ func (n *node) dropping(tx *bolt.Tx, bucketName string) error {
 	if err != nil {
 		return err
 	}
+	n.s.kept.dropped(place, last)
 	return dropped.Put([]byte(place), binary.BigEndian.AppendUint64(nil, last))
 }
 
@@ -102,26 +106,34 @@ func droppedAt(tx *bolt.Tx, place string) (out uint64) {
 	return out
 }
 
+// nameOfBucket is the bucket that data names, a structure or the name itself.
+func nameOfBucket(data any) (string, error) {
+	if name, ok := data.(string); ok {
+		return name, nil
+	}
+	v := reflect.ValueOf(data)
+	info, err := extract(&v)
+	if err != nil {
+		return "", err
+	}
+	return info.Name, nil
+}
+
 // Revision returns the revision of a bucket.
 func (n *node) Revision(ctx context.Context, data any) (uint64, error) {
 	if err := checkContext(ctx); err != nil {
 		return 0, wrapError("revision", err)
 	}
-	name, ok := data.(string)
-	if !ok {
-		v := reflect.ValueOf(data)
-		info, err := extract(&v)
-		if err != nil {
-			return 0, wrapError("revision", err)
-		}
-		name = info.Name
+	name, err := nameOfBucket(data)
+	if err != nil {
+		return 0, wrapError("revision", err)
 	}
 	place := n.place(name)
 	if place == "" {
 		return 0, wrapError("revision", ErrNoName)
 	}
 	var revision uint64
-	err := n.readTx(ctx, func(tx *bolt.Tx) error {
+	err = n.readTx(ctx, func(tx *bolt.Tx) error {
 		if bucket := n.getBucket(tx, name); bucket != nil {
 			revision = bucket.Sequence()
 		}
