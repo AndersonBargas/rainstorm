@@ -1,5 +1,28 @@
 # Changelog
 
+## [6.3.2] — Unreleased
+
+### Fixed
+
+- **Indexed numbers with decimals, booleans, and other values that the codec encodes, in a
+  database with the AES codec.** They were encrypted before they were indexed, and the same
+  value gives other bytes each time. `Find` and `One` never found them, and a
+  `unique` field accepted the same value twice. Strings, `[]byte`, and integers were always
+  right. IDs and keys of the key/value store of these types had the same problem.
+  - With `EncryptIndexes`, an index from before is made again by the next write of its type,
+    and until then a search reads the records.
+  - With AES and without `EncryptIndexes`, run `ReIndex` once for each type with such a field.
+    Its values are then readable in the file, as those of strings are.
+  - If two records already have the same value in a `unique` field, writes of the type fail with
+    `ErrAlreadyExists` and nothing is changed. Use `index` in the place of `unique` in the tag,
+    give one of them another value, and put `unique` back.
+
+### Added
+
+- **`codec.KeyMarshaler`**, which the AES codec implements: how a codec encodes keys and indexed
+  values when its `Marshal` does not always give the same bytes. An encrypting codec of your own
+  needs it for the same types of field.
+
 ## [6.3.1] — Unreleased
 
 ### Fixed
