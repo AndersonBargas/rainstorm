@@ -166,10 +166,8 @@ func (n *node) reIndex(ctx context.Context, tx *bolt.Tx, data interface{}, cfg *
 		return err
 	}
 
-	if n.s.encryptIndexes {
-		if err := root.createColumns(bucket, cfg); err != nil {
-			return err
-		}
+	if err := root.createIndexes(bucket, cfg); err != nil {
+		return err
 	}
 
 	// Collect the IDs first: updating records while iterating moves the cursor.

@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.3.1] — Unreleased
+
+### Fixed
+
+- **A field that gets `index` or `unique` when there are records already.** `Find` and the
+  other searches by that field missed every record saved before, until each was saved again
+  or `ReIndex` ran. Now the next write of the type makes the index of all of them, and until
+  then each search reads the records. `EncryptIndexes` did this already. If two of the
+  records have the same value in a field that became `unique`, writes of the type fail with
+  `ErrAlreadyExists`. An index that an earlier version left incomplete is not noticed: run
+  `ReIndex` once for a type whose tags changed.
+
 ## [6.3.0] — Unreleased
 
 ### Added

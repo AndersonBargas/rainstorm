@@ -58,11 +58,14 @@ var changesKept = 4096
 // index returns the index of a field.
 func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string, cfg *structConfig, fieldName string) (index.Index, error) {
 	kind := cfg.Fields[fieldName].Index
-	if !n.s.encryptIndexes || kind == tagID {
+	if kind == tagID {
 		return getIndex(bucket, kind, fieldName)
 	}
 	if kind != tagUniqueIdx && kind != tagIdx {
 		return nil, ErrIdxNotFound
+	}
+	if !n.s.encryptIndexes {
+		return n.readableIndex(ctx, bucket, cfg, fieldName)
 	}
 	sealer, ok := n.codec.(codec.Sealer)
 	if !ok {
@@ -86,13 +89,7 @@ func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string
 			x.column = bucket
 			x.whole = func(ctx context.Context) (*sortedEntries, error) {
 				return n.s.unsealed.values(bucket.Tx().ID(), n.columnPlace(bucketName, ""), cfg.Type, fieldName, func() (*sortedEntries, error) {
-					var entries []sealedEntry
-					err := n.eachValue(ctx, bucket, cfg.Type, fieldName, func(e sealedEntry) error {
-						entries = append(entries, e)
-						return nil
-					})
-					own := sorted(entries)
-					return &own, err
+					return n.entries(ctx, bucket, cfg.Type, fieldName)
 				})
 			}
 			return x, nil
@@ -119,6 +116,46 @@ func (n *node) index(ctx context.Context, bucket *bolt.Bucket, bucketName string
 		return x, nil
 	}
 	return x, x.find()
+}
+
+// readableIndex returns the index of a field in a database that does not encrypt them.
+// A field can get its index when there are records already. The next write of the type
+// makes the index of all of them, and until then each search reads the records.
+func (n *node) readableIndex(ctx context.Context, bucket *bolt.Bucket, cfg *structConfig, fieldName string) (index.Index, error) {
+	kind := cfg.Fields[fieldName].Index
+	if bucket.Bucket([]byte(indexPrefix+fieldName)) != nil || !hasRecords(bucket) {
+		return getIndex(bucket, kind, fieldName)
+	}
+	if !bucket.Writable() {
+		return &sealedIndex{column: bucket, unique: kind == tagUniqueIdx, whole: func(ctx context.Context) (*sortedEntries, error) {
+			return n.entries(ctx, bucket, cfg.Type, fieldName)
+		}}, nil
+	}
+	idx, err := getIndex(bucket, kind, fieldName)
+	if err != nil {
+		return nil, err
+	}
+	if err := n.eachValue(ctx, bucket, cfg.Type, fieldName, func(e sealedEntry) error {
+		return idx.Add(ctx, []byte(e.value), []byte(e.id))
+	}); err != nil {
+		return nil, err
+	}
+	// An encrypted index from before would not follow what changes from here on.
+	if err := bucket.DeleteBucket([]byte(sealedPrefix + fieldName)); err != nil && !errors.Is(err, berrors.ErrBucketNotFound) {
+		return nil, err
+	}
+	return idx, nil
+}
+
+// entries reads the value that each record has in a field.
+func (n *node) entries(ctx context.Context, bucket *bolt.Bucket, t reflect.Type, fieldName string) (*sortedEntries, error) {
+	var entries []sealedEntry
+	err := n.eachValue(ctx, bucket, t, fieldName, func(e sealedEntry) error {
+		entries = append(entries, e)
+		return nil
+	})
+	own := sorted(entries)
+	return &own, err
 }
 
 // find finds the column in memory.
@@ -262,13 +299,19 @@ func (n *node) createColumn(bucket *bolt.Bucket, place, fieldName string) error 
 	return nil
 }
 
-// createColumns makes the columns of a type that ReIndex will fill.
-func (n *node) createColumns(bucket *bolt.Bucket, cfg *structConfig) error {
+// createIndexes makes the empty indexes of a type that ReIndex will fill.
+func (n *node) createIndexes(bucket *bolt.Bucket, cfg *structConfig) error {
 	for name, field := range cfg.Fields {
 		if field.Index != tagUniqueIdx && field.Index != tagIdx {
 			continue
 		}
-		if err := n.createColumn(bucket, n.columnPlace(cfg.Name, name), name); err != nil {
+		var err error
+		if n.s.encryptIndexes {
+			err = n.createColumn(bucket, n.columnPlace(cfg.Name, name), name)
+		} else {
+			_, err = getIndex(bucket, field.Index, name)
+		}
+		if err != nil {
 			return err
 		}
 	}
