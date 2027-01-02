@@ -30,6 +30,10 @@ type fieldConfig struct {
 	IsInteger      bool
 	Value          *reflect.Value
 	ForceUpdate    bool
+
+	// Of an ordered index, which has no value of its own.
+	ordered *ordered
+	record  reflect.Value
 }
 
 // structConfig is a structure gathering all the relevant informations about a model
@@ -103,6 +107,9 @@ func extract(s *reflect.Value, mi ...*structConfig) (*structConfig, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := orderedFields(*s, field, m); err != nil {
+			return nil, err
+		}
 	}
 
 	if child {
@@ -154,6 +161,9 @@ func extractField(value *reflect.Value, field *reflect.StructField, m *structCon
 				// we don't need to save this field
 				return nil
 			default:
+				if strings.HasPrefix(tag, tagWith) {
+					continue // see orderedFields
+				}
 				if strings.HasPrefix(tag, tagIncrement) {
 					f.Increment = true
 					parts := strings.Split(tag, "=")
@@ -204,6 +214,12 @@ func extractField(value *reflect.Value, field *reflect.StructField, m *structCon
 func extractSingleField(ref *reflect.Value, fieldName string) (*structConfig, error) {
 	cfg := structConfig{Type: ref.Type()}
 	cfg.Fields = make(map[string]*fieldConfig)
+	if isOrdered(fieldName) {
+		if err := orderedField(*ref, fieldName, &cfg); err != nil {
+			return nil, err
+		}
+		return &cfg, nil
+	}
 
 	f, ok := ref.Type().FieldByName(fieldName)
 	if !ok || f.PkgPath != "" {
