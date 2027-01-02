@@ -524,10 +524,10 @@ func TestReIndex_SuccessfulRepairsStaleIndexes(t *testing.T) {
 		return nil
 	}))
 
-	// Score lookup should fail.
+	// Without the index, a lookup reads the records.
 	var found []reindexUser
-	err := db.Find(ctx, "Score", 10, &found)
-	require.Error(t, err)
+	require.NoError(t, db.Find(ctx, "Score", 10, &found))
+	require.Len(t, found, 1)
 
 	// Run successful ReIndex to repair.
 	require.NoError(t, db.ReIndex(ctx, &reindexUser{}))
