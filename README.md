@@ -27,6 +27,7 @@ Rainstorm is a simple and powerful toolkit for [BoltDB](https://github.com/etcd-
 - [Nodes and nested buckets](#nodes-and-nested-buckets)
 - [Key/value store](#keyvalue-store)
 - [Revisions](#revisions)
+- [Records in memory](#records-in-memory)
 - [Context and cancellation](#context-and-cancellation)
 - [Error handling](#error-handling)
 - [Database lifecycle](#database-lifecycle)
@@ -581,6 +582,34 @@ err := db.ReadTransaction(ctx, func(tx rainstorm.Node) error {
 
 Ask in the transaction that reads the records. The revision is stored and never goes back,
 not even when the bucket is dropped. Writes through `NativeDB` are not counted.
+
+## Records in memory
+
+To read a whole bucket often, such as for a list that people filter and sort, keep its records
+in memory. `Kept` reads all of them once, and then only the ones that changed:
+
+```go
+people, err := db.Kept(ctx, &User{}, "row", func(id string, decode func(any) error) (any, error) {
+	var u User
+	err := decode(&u)
+	return Row{u.Name, u.Email}, err
+})
+for _, p := range people {
+	row := p.Value.(Row)
+	// ...
+}
+```
+
+- They come in the order of their IDs, as the transaction sees them: an older transaction gets
+  the older records, and one that wrote gets its own changes.
+- Everybody gets the same records, so nobody may change them. A record that did not change has the
+  same address in the next answer.
+- `"row"` names the form. Another function, or another type to decode to, needs another name.
+- The function must not use the database.
+- The records stay decoded in the memory of the process, also those of an encrypted database.
+  `KeepMemory` limits how much, 256 MiB by default. The ones that were not asked for lately go first.
+- Writes through `NativeDB` are not noticed, as with revisions. The ones of a node of `Attach` are.
+- Only one `DB` may write to the file, also with `UseDB`.
 
 ## Context and cancellation
 

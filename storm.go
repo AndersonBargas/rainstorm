@@ -39,7 +39,7 @@ func Open(ctx context.Context, path string, rainstormOptions ...OpenOption) (*DB
 
 	var err error
 
-	var opts Options
+	opts := Options{keepMemory: defaultKeepMemory}
 	for _, option := range rainstormOptions {
 		if err = option(&opts); err != nil {
 			return nil, wrapError("open", err)
@@ -50,6 +50,7 @@ func Open(ctx context.Context, path string, rainstormOptions ...OpenOption) (*DB
 		bolt:           opts.bolt,
 		encryptIndexes: opts.encryptIndexes,
 		sealed:         newSealedColumns(),
+		kept:           newKeptRecords(opts.keepMemory),
 	}
 
 	n := node{
@@ -124,6 +125,9 @@ type DB struct {
 	encryptIndexes bool
 	sealed         *sealedColumns
 	unsealed       unsealedValues
+
+	// kept has the records that stay in memory (see Keeper).
+	kept *keptRecords
 }
 
 // NativeDB returns the underlying bbolt database.

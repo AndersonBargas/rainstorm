@@ -1,5 +1,16 @@
 # Changelog
 
+## [6.4.0] — Unreleased
+
+### Added
+
+- **`Node.Kept`**: all records of a bucket, kept in memory in a form of your own. After a write it
+  reads only the records that changed. With 80,000 records, one change costs under 1 ms, and
+  reading them all about 250 ms. Each transaction gets exactly what it sees, also an older one and one
+  that wrote. A type of your own that implements `Node` needs the new method.
+- **`KeepMemory`**: the limit of the memory that `Kept` takes. The default is 256 MiB. Nothing is
+  kept until `Kept` is used.
+
 ## [6.3.2] — Unreleased
 
 ### Fixed
